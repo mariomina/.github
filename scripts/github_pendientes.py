@@ -26,9 +26,9 @@ Métricas (mariomina/mario-home#22), últimos 7 y 28 días, desde el historial d
   - reverts: fusionadas con título `revert:` o `Revert "…"`.
   - CI rojo en la rama principal: commits con FAILURE o ERROR / commits con checks.
 
-Freno de emergencia (mariomina/mario-home#41): un issue abierto en mario-home cuyo título empieza por
+Freno de emergencia (mariomina/mario-home#41): un issue abierto en mario-nucleo cuyo título empieza por
 «FRENO:» pausa toda fusión automática (barrido y PR de versión). Si no se puede comprobar, tampoco se
-fusiona: falla del lado seguro. Reanudar = cerrar el issue. Runbook: mario-home/entorno/freno.md.
+fusiona: falla del lado seguro. Reanudar = cerrar el issue.
 
 Log público: en Actions, si el repo que lo ejecuta no es privado, solo imprime cuentas (sin repos, PR,
 ramas ni títulos). El barrido programado vive en mario-home (privado) por eso.
@@ -86,7 +86,7 @@ def _cargar(nombre):
 prioridad = _cargar("prioridad")
 
 API = "https://api.github.com"
-HOME_REPO = "mariomina/mario-home"
+HOME_REPO = "mariomina/mario-nucleo"
 FRENO = "FRENO:"
 CACHE = Path.home() / ".cache" / "mariomina-github" / "pendientes.json"  # fija: la comparten Claudian y Hermes
 CADUCA = timedelta(minutes=10)      # caché más vieja: `--linea` la refresca en segundo plano
@@ -640,7 +640,7 @@ def _motivo(x):
 
 
 def freno(token):
-    """Título del issue de freno abierto en mario-home, o None. Fallo si no se puede comprobar."""
+    """Título del issue de freno abierto en mario-nucleo, o None. Fallo si no se puede comprobar."""
     try:
         issues = http("GET", f"{API}/repos/{HOME_REPO}/issues?state=open&per_page=100", token_de(HOME_REPO, token))
     except (OSError, ValueError) as x:

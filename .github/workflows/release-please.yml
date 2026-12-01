@@ -57,8 +57,8 @@ jobs:
           permission-issues: write
           permission-checks: read
           permission-statuses: read
-      # Freno de emergencia (mariomina/mario-home#41): un issue «FRENO: …» abierto en mario-home pausa la fusión.
-      # Token de solo lectura de issues de mario-home, también desde los repos de Escala-Agencia.
+      # Freno de emergencia (mariomina/mario-home#41): un issue «FRENO: …» abierto en mario-nucleo pausa la fusión.
+      # Token de solo lectura de issues de mario-nucleo, también desde los repos de Escala-Agencia.
       - uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         id: home
         if: env.HAY_APP == 'true'
@@ -66,7 +66,7 @@ jobs:
           client-id: Iv23lip8pbiVdk2GlCTs
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
           owner: mariomina
-          repositories: mario-home
+          repositories: mario-nucleo
           permission-issues: read
       - name: Aviso sin la App
         if: env.HAY_APP != 'true'
