@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.19.2](https://github.com/mariomina/.github/compare/v1.19.1...v1.19.2) (2026-12-02)
+
+
+### Correcciones
+
+* el freno de emergencia apunta a mario-nucleo ([#92](https://github.com/mariomina/.github/issues/92)) ([cc7b3c3](https://github.com/mariomina/.github/commit/cc7b3c39ee7538b8a7a403e6d4d50e0f7cc26102)), closes [#91](https://github.com/mariomina/.github/issues/91)
+
 ## [1.19.1](https://github.com/mariomina/.github/compare/v1.19.0...v1.19.1) (2026-11-24)
 
 
