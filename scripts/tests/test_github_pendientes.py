@@ -708,7 +708,7 @@ class Freno(unittest.TestCase):
 
         with mock.patch.object(gp, "http", http), mock.patch.dict("os.environ", {"GH_TOKEN_MARIOMINA": "th"}):
             self.assertEqual(gp.freno("t"), "FRENO: main roto")  # una PR con ese título no cuenta
-        self.assertEqual(vistos, [(f"{gp.API}/repos/mariomina/mario-home/issues?state=open&per_page=100", "th")])
+        self.assertEqual(vistos, [(f"{gp.API}/repos/mariomina/mario-nucleo/issues?state=open&per_page=100", "th")])
 
     def test_sin_red_es_fallo(self):
         with mock.patch.object(gp, "http", side_effect=urllib.error.URLError("x")), self.assertRaises(gp.Fallo):
@@ -786,7 +786,7 @@ def lectura(ci=None, estado="OPEN", fusionada=False, sha="s1"):
 class FusionarVersion(unittest.TestCase):
     """`--fusionar-version`: espera el CI de la PR de versión y la fusiona solo en verde (mariomina/.github#28)."""
 
-    issues = []  # issues abiertos de mario-home (freno)
+    issues = []  # issues abiertos de mario-nucleo (freno)
 
     def correr(self, respuestas, prs='[{"number": 8}]'):
         """respuestas: {número: [respuesta o excepción por llamada (lectura GraphQL o PUT), en orden]}."""
