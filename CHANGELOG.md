@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.20.1](https://github.com/mariomina/.github/compare/v1.20.0...v1.20.1) (2026-12-11)
+
+
+### Correcciones
+
+* **scripts:** el filtro global y el barrido usan mario-nucleo como home y fallan si no hay reglas globales ([#97](https://github.com/mariomina/.github/issues/97)) ([5043641](https://github.com/mariomina/.github/commit/504364198dfcf2aed793ed655915013e312e943a))
+
 ## [1.20.0](https://github.com/mariomina/.github/compare/v1.19.2...v1.20.0) (2026-12-11)
 
 
