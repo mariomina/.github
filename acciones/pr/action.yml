@@ -5,10 +5,12 @@
 #   - uses: mariomina/.github/acciones/pr@v1
 #     with:
 #       agents-md: "false"   # si el filtro global ya comprueba el AGENTS.md del repo (mario-home)
+# El contrato de PR lee el cuerpo del evento: para que se repita al editar el cuerpo, el `on: pull_request` del
+# llamador incluye `types: [opened, edited, synchronize, reopened]`.
 # El paso de secretos lee los archivos de la PR por la API con el mismo token: no necesita historia en el checkout.
 # Cada paso corre aunque falle el anterior: un título mal escrito no oculta el resultado de los tests.
 name: pr
-description: Título convencional, estructura de AGENTS.md, secretos y CI de Python (uv) en un solo job.
+description: Título convencional, contrato de PR, estructura de AGENTS.md, secretos y CI de Python (uv) en un solo job.
 
 inputs:
   token:
@@ -17,6 +19,15 @@ inputs:
   titulo:
     description: Comprobar que el título de la PR sigue Conventional Commits
     default: "true"
+  contrato:
+    description: Comprobar que el cuerpo de la PR lleva `## Objetivo`, `## Hecho cuando` y `## Prueba` (CONTRIBUTING.md)
+    default: "true"
+  contrato-exentos:
+    description: Logins exentos del contrato, separados por comas (escriben su propio cuerpo)
+    default: "dependabot[bot]"
+  contrato-ramas-exentas:
+    description: Prefijos de rama exentos del contrato, separados por comas (release-please abre desde `release-please--`)
+    default: "release-please--"
   agents-md:
     description: Comprobar el AGENTS.md con el filtro global (modo repo)
     default: "true"
@@ -52,6 +63,13 @@ runs:
           revert
           experiment
         requireScope: false
+    - name: Contrato de PR (Objetivo, Hecho cuando, Prueba)
+      if: ${{ !cancelled() && inputs.contrato == 'true' && startsWith(github.event_name, 'pull_request') }}
+      shell: bash
+      env:
+        CONTRATO_EXENTOS: ${{ inputs.contrato-exentos }}
+        CONTRATO_RAMAS_EXENTAS: ${{ inputs.contrato-ramas-exentas }}
+      run: python3 -I "$GITHUB_ACTION_PATH/../../scripts/contrato_pr.py"
     - name: AGENTS.md (filtro global, modo repo)
       if: ${{ !cancelled() && inputs.agents-md == 'true' }}
       shell: bash
