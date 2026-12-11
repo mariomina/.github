@@ -168,7 +168,7 @@ class Clasificacion(unittest.TestCase):
         self.assertEqual(tipos([None, None]), [])
 
     def test_las_9_prs_de_hoy(self):
-        version = [("mariomina/mario-home", 1, "main"), ("mariomina/mario-2-cerebro", 278, "master--components--sistema"),
+        version = [("mariomina/mario-nucleo", 1, "main"), ("mariomina/mario-2-cerebro", 278, "master--components--sistema"),
                    ("mariomina/mario-2-cerebro", 279, "master--components--pkm"), ("mariomina/mario-copy-os", 16, "main"),
                    ("Escala-Agencia/agencia-web", 2, "main")]
         nodos = {}
@@ -324,6 +324,10 @@ class ListoSinContrato(unittest.TestCase):
 
 
 class Repos(unittest.TestCase):
+    def test_el_home_es_mario_nucleo(self):
+        """E02-REQ-04: el barrido empieza en `mario-nucleo`."""
+        self.assertEqual(gp.HOME_REPO, "mariomina/mario-nucleo")
+
     def test_cascada_por_home_repos(self):
         filtro = gp.cargar_filtro()
         textos = {
@@ -558,7 +562,7 @@ class Prioridad(unittest.TestCase):
             self.assertIn(campo, gp.FRAGMENTO)
 
     def test_sin_prioridad_py_el_script_carga_y_lo_dice(self):
-        # El job de la PR de versión y el barrido de mario-home traen solo algunos scripts (checkout parcial).
+        # El job de la PR de versión y el barrido de mario-nucleo traen solo algunos scripts (checkout parcial).
         with tempfile.TemporaryDirectory() as d:
             copia = Path(d) / "github_pendientes.py"
             copia.write_text(RUTA.read_text(encoding="utf-8"), encoding="utf-8")
@@ -697,7 +701,7 @@ class Metricas(unittest.TestCase):
 
 
 class Freno(unittest.TestCase):
-    """mariomina/mario-home#41: un issue abierto «FRENO: …» en mario-home pausa toda fusión automática."""
+    """mariomina/mario-home#41: un issue abierto «FRENO: …» en mario-nucleo pausa toda fusión automática."""
 
     def test_detecta_el_issue_y_usa_el_token_de_mariomina(self):
         vistos = []
