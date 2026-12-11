@@ -1,11 +1,11 @@
 """Filtro global de reglas: comprueba que el AGENTS.md de cada repo cumple el reparto global/repo.
 
-Regla (mariomina/mario-2-cerebro#276): una regla vive en mario-home solo si aplica sin excepción a
+Regla (mariomina/mario-2-cerebro#276): una regla vive en mario-nucleo solo si aplica sin excepción a
 todos los tipos de repo. Si un repo necesita una excepción, la regla baja de nivel: no se
 escribe la excepción.
 
 Modos:
-  completo (por defecto)  Lee mario-home/AGENTS.md, recorre sus punteros (y los de cada home
+  completo (por defecto)  Lee mario-nucleo/AGENTS.md, recorre sus punteros (y los de cada home
                           repo apuntado, en cascada) y revisa el AGENTS.md de cada repo.
   --remoto                Igual, pero lee cada AGENTS.md por la API de GitHub (CI; necesita GH_TOKEN).
                           Un token de GitHub App vale para una sola cuenta: GH_TOKEN_<DUEÑO> (p. ej.
@@ -48,7 +48,7 @@ NIVELES = {"0", "1", "2"}
 RE_RUTA = re.compile(r"^\s*- \*\*[^*]+\*\*\s*(?:\((?:[^()]|\([^()]*\))*\))?:\s*`(~/[^`]+)`")
 RE_CLONE = re.compile(r"(?:git@github\.com:|https://github\.com/)([\w.-]+/[\w.-]+?)\.git")
 RE_EXCEPCION = re.compile(
-    r"(excepci[oó]n|no aplica|salvo|se ignora|ignora|no rige)[^.\n]{0,80}(regla(s)? global(es)?|mario-home)",
+    r"(excepci[oó]n|no aplica|salvo|se ignora|ignora|no rige)[^.\n]{0,80}(regla(s)? global(es)?|mario-nucleo)",
     re.I)
 # --nombres (mariomina/.github#55)
 RE_CODIGO = re.compile(r"`([^`\n]+)`")
@@ -259,8 +259,11 @@ def modo_completo(home, remoto, nombres=False):
     if texto_home is None:
         sys.exit(json.dumps({"valido": False, "error": f"no existe {home}/AGENTS.md"}))
     globales = reglas_globales(texto_home)
-    revisar_estructura("mario-home", texto_home, violaciones)
-    datos = {"mario-home": cargar(home, None, False)} if nombres else {}
+    if not globales:  # sin reglas que comparar, el modo completo no comprueba nada: falla en vez de decir que vale
+        sys.exit(json.dumps({"valido": False, "error": f"{home}/AGENTS.md no tiene la sección «Reglas globales»"}))
+    nombre_home = Path(home).name
+    revisar_estructura(nombre_home, texto_home, violaciones)
+    datos = {nombre_home: cargar(home, None, False)} if nombres else {}
     otros = set()  # nombres que existen: el de cada puntero, aunque falte su copia, y las carpetas locales y de grupo
     vistos, pendientes = {str(Path(home).resolve())}, list(punteros(texto_home))
     while pendientes:
@@ -301,7 +304,7 @@ def modo_repo(ruta):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument("--home", default=str(PROYECTOS / "mario-home"))
+    p.add_argument("--home", default=str(PROYECTOS / "mario-nucleo"))
     p.add_argument("--remoto", action="store_true")
     p.add_argument("--repo")
     p.add_argument("--nombres", action="store_true")

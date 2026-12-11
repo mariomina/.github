@@ -4,7 +4,7 @@
 # necesita; los pasos propios del repo van después con `if: ${{ !cancelled() }}`):
 #   - uses: mariomina/.github/acciones/pr@v1
 #     with:
-#       agents-md: "false"   # si el filtro global ya comprueba el AGENTS.md del repo (mario-home)
+#       agents-md: "false"   # si el filtro global ya comprueba el AGENTS.md del repo (mario-nucleo)
 # El contrato de PR lee el cuerpo del evento: para que se repita al editar el cuerpo, el `on: pull_request` del
 # llamador incluye `types: [opened, edited, synchronize, reopened]`.
 # El paso de secretos lee los archivos de la PR por la API con el mismo token: no necesita historia en el checkout.

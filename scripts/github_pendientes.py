@@ -31,9 +31,9 @@ Freno de emergencia (mariomina/mario-home#41): un issue abierto en mario-nucleo 
 fusiona: falla del lado seguro. Reanudar = cerrar el issue.
 
 Log público: en Actions, si el repo que lo ejecuta no es privado, solo imprime cuentas (sin repos, PR,
-ramas ni títulos). El barrido programado vive en mario-home (privado) por eso.
+ramas ni títulos). El barrido programado vive en mario-nucleo (privado) por eso.
 
-Repos: mario-home y los punteros de su AGENTS.md, en cascada por los home repos (`punteros` de
+Repos: mario-nucleo y los punteros de su AGENTS.md, en cascada por los home repos (`punteros` de
 filtro_global.py). Cada AGENTS.md se lee por la API (rama principal): un clon local puede estar atrasado.
 
 Uso (token: GH_TOKEN, GITHUB_TOKEN o `gh auth token`; GH_TOKEN_<DUEÑO>, p. ej. GH_TOKEN_ESCALA_AGENCIA, manda
@@ -187,7 +187,7 @@ def gh_auth_token(entorno=None):
 def token_proyectos(token):
     """Un token que ve los Projects de una cuenta personal, o None. `token` si no es de una GitHub App (ghs_);
     si lo es, PROJECTS_TOKEN (Actions) o la sesión de `gh` de Mario en la máquina, la misma excepción que hace
-    mario-home/entorno/agente/gh con `gh project`. Solo para leer Projects (mariomina/mario-home#38)."""
+    el `gh` de los agentes con `gh project`. Solo para leer Projects (mariomina/mario-home#38)."""
     if not token.startswith("ghs_"):
         return token
     # Sin GH_TOKEN ni GITHUB_TOKEN: con ellos, `gh auth token` devuelve ese mismo token de App.
@@ -208,7 +208,7 @@ def cargar_filtro():
 
 
 def repos(filtro):
-    """[owner/repo]: mario-home y sus punteros, en cascada por los repos `tipo-repo: home`."""
+    """[owner/repo]: mario-nucleo y sus punteros, en cascada por los repos `tipo-repo: home`."""
     texto = filtro.leer_remoto(HOME_REPO)
     if texto is None:
         raise Fallo(f"no se puede leer el AGENTS.md de {HOME_REPO}")
@@ -525,7 +525,7 @@ def recoger(token, ahora=None):
                         ciegos.discard(n)
             except (Fallo, OSError, ValueError, KeyError) as e:
                 errores.append({"repo": "proyectos", "detalle": f"{type(e).__name__}: {e}"[:160]})
-    try:  # por la API: el barrido de mario-home solo tiene este script y filtro_global.py; nunca lo tumba
+    try:  # por la API: el barrido de mario-nucleo solo tiene este script y filtro_global.py; nunca lo tumba
         plantilla = filtro.leer_remoto(*PLANTILLA_TAREA)
         motivo = "no existe" if plantilla is None else "sin campos obligatorios"
     except (OSError, ValueError, KeyError) as e:
@@ -774,7 +774,7 @@ def fusionar_version(prs, repo, token, salida=None, esperar=None):
 
 def log_publico(token):
     """True si corre en Actions en un repo que no consta como privado: cualquiera lee sus logs, así que
-    no se imprimen repos, PR, ramas ni títulos (mariomina/mario-2-cerebro#280: el barrido vive en mario-home)."""
+    no se imprimen repos, PR, ramas ni títulos (mariomina/mario-2-cerebro#280: el barrido vive en mario-nucleo)."""
     repo = os.environ.get("GITHUB_REPOSITORY")
     if not os.environ.get("GITHUB_ACTIONS") or not repo:
         return False

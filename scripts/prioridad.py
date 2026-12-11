@@ -1,8 +1,8 @@
 """Prioridad de una issue o PR: la única implementación de las reglas (mariomina/mario-home#239).
 
 Tan no usa una escala: ordena por reglas. Aquí las reglas dan un nivel y una clave de orden dentro del nivel.
-Quien crea, sincroniza u ordena llama a `prioridad()`: `control.py alta` (mario-home), `proyectos_sync.py`, la
-cola de agentes (mariomina/mario-home#207) y `github_pendientes.py`, que avisa si el nivel puesto es otro.
+Quien crea, sincroniza u ordena llama a `prioridad()`: `proyectos_sync.py` y `github_pendientes.py`, que avisa si
+el nivel puesto es otro.
 
 Niveles (gana el primero que se cumple):
   P0  rompe algo en uso: el issue `FRENO:`; seguridad (etiqueta, tipo o ámbito del título convencional, o una
