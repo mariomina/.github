@@ -3,7 +3,7 @@
 tipo-repo: producto
 autonomia: 0
 
-Valores por defecto de GitHub (formularios, CONTRIBUTING, SECURITY) y workflows reutilizables que llaman todos los repos de Mario. Las reglas de trabajo son las de `mario-home/AGENTS.md`; aquí solo lo propio de este repo. Sin plantilla de PR: el cuerpo lo define pstack (playbook «Opening a PR»).
+Valores por defecto de GitHub (formularios, CONTRIBUTING, SECURITY) y workflows reutilizables que llaman todos los repos de Mario. Las reglas de trabajo son las de `mario-home/AGENTS.md`; aquí solo lo propio de este repo. El cuerpo de toda PR lleva las tres secciones del contrato (AD-12): `## Objetivo`, `## Hecho cuando` y `## Prueba`; la plantilla es `.github/pull_request_template.md` y el paso `Contrato de PR` de `acciones/pr` (`scripts/contrato_pr.py`) lo comprueba.
 
 ## Reglas propias
 
