@@ -50,6 +50,29 @@ class Faltan(unittest.TestCase):
         self.assertEqual(contrato_pr.faltan(cuerpo), ["Prueba"])
         self.assertEqual(contrato_pr.faltan(COMPLETO.replace("Tres.", "```\n## Otra\n```")), [])
 
+    def test_titulo_con_cuatro_espacios_de_sangria_no_cuenta(self):
+        # CommonMark: 4 o más espacios son un bloque de código indentado, no un título.
+        self.assertEqual(contrato_pr.faltan(COMPLETO.replace("## Objetivo", "    ## Objetivo")), ["Objetivo"])
+        self.assertEqual(contrato_pr.faltan(COMPLETO.replace("## Objetivo", "\t## Objetivo")), ["Objetivo"])
+
+    def test_titulo_con_hasta_tres_espacios_de_sangria_cuenta(self):
+        for sangria in ("", " ", "  ", "   "):
+            self.assertEqual(contrato_pr.faltan(COMPLETO.replace("## Objetivo", sangria + "## Objetivo")), [], sangria)
+
+    def test_valla_de_acentos_no_se_cierra_con_tildes(self):
+        cuerpo = "## Objetivo\nUno.\n```\n~~~\n## Hecho cuando\nDos.\n## Prueba\nTres.\n"
+        self.assertEqual(contrato_pr.faltan(cuerpo), ["Hecho cuando", "Prueba"])
+        cuerpo = "## Objetivo\nUno.\n~~~\n```\n## Hecho cuando\nDos.\n## Prueba\nTres.\n"
+        self.assertEqual(contrato_pr.faltan(cuerpo), ["Hecho cuando", "Prueba"])
+
+    def test_valla_se_cierra_con_el_mismo_caracter_y_al_menos_la_misma_longitud(self):
+        base = "## Objetivo\nUno.\n{a}\ncodigo\n{c}\n## Hecho cuando\nDos.\n## Prueba\nTres.\n"
+        for abre, cierra in (("```", "```"), ("~~~", "~~~"), ("```", "`````"), ("~~~~", "~~~~~~"), ("```py", "```")):
+            self.assertEqual(contrato_pr.faltan(base.format(a=abre, c=cierra)), [], (abre, cierra))
+        # Una valla más corta no cierra; una con info string tampoco.
+        for abre, cierra in (("````", "```"), ("```", "```x")):
+            self.assertEqual(contrato_pr.faltan(base.format(a=abre, c=cierra)), ["Hecho cuando", "Prueba"], (abre, cierra))
+
     def test_comentarios_y_crlf(self):
         cuerpo = COMPLETO.replace("Tres.", "<!-- pista -->").replace("\n", "\r\n")
         self.assertEqual(contrato_pr.faltan(cuerpo), ["Prueba"])
@@ -58,8 +81,8 @@ class Faltan(unittest.TestCase):
 class Exentos(unittest.TestCase):
     def test_autor_o_prefijo_de_rama(self):
         self.assertTrue(contrato_pr.exenta("dependabot[bot]", "x", ["dependabot[bot]"], []))
-        self.assertTrue(contrato_pr.exenta("automatizador-m[bot]", "release-please--branches--main", [], ["release-please--"]))
-        self.assertFalse(contrato_pr.exenta("automatizador-m[bot]", "feat/x", ["dependabot[bot]"], ["release-please--"]))
+        self.assertTrue(contrato_pr.exenta("automatizador-m[bot]", "release-please--branches--main", [], ["release-please--branches--"]))
+        self.assertFalse(contrato_pr.exenta("automatizador-m[bot]", "feat/x", ["dependabot[bot]"], ["release-please--branches--"]))
 
     def test_lista_admite_comas_y_espacios(self):
         self.assertEqual(contrato_pr.lista("a[bot], b\nc"), ["a[bot]", "b", "c"])
@@ -83,7 +106,7 @@ class ExentosPorDefecto(unittest.TestCase):
         accion = (RAIZ / "acciones" / "pr" / "action.yml").read_text(encoding="utf-8")
         self.assertEqual(valor_por_defecto(accion, "contrato"), "true")
         self.assertEqual(valor_por_defecto(accion, "contrato-exentos"), "dependabot[bot]")
-        self.assertEqual(valor_por_defecto(accion, "contrato-ramas-exentas"), "release-please--")
+        self.assertEqual(valor_por_defecto(accion, "contrato-ramas-exentas"), "release-please--branches--")
 
 
 class Main(unittest.TestCase):
@@ -108,10 +131,27 @@ class Main(unittest.TestCase):
         self.assertEqual(self.correr(self.pr(COMPLETO), {})[0], 0)
 
     def test_exentos_por_autor_y_por_rama(self):
-        env = {"CONTRATO_EXENTOS": "dependabot[bot]", "CONTRATO_RAMAS_EXENTAS": "release-please--"}
+        env = {"CONTRATO_EXENTOS": "dependabot[bot]", "CONTRATO_RAMAS_EXENTAS": "release-please--branches--"}
         self.assertEqual(self.correr(self.pr(None, autor="dependabot[bot]"), env)[0], 0)
         self.assertEqual(self.correr(self.pr(None, rama="release-please--branches--main"), env)[0], 0)
         self.assertEqual(self.correr(self.pr(None), env)[0], 1)
+
+    def test_rama_release_please_que_no_es_de_version_no_esta_exenta(self):
+        # Con el valor por defecto de la acción, solo `release-please--branches--` queda exenta.
+        accion = (RAIZ / "acciones" / "pr" / "action.yml").read_text(encoding="utf-8")
+        env = {"CONTRATO_RAMAS_EXENTAS": valor_por_defecto(accion, "contrato-ramas-exentas")}
+        self.assertEqual(self.correr(self.pr(None, rama="release-please--x"), env)[0], 1)
+        self.assertEqual(self.correr(self.pr(None, rama="release-please--branches--main"), env)[0], 0)
+
+    def test_cuerpo_con_titulo_sangrado_cuatro_espacios_falla(self):
+        rc, salida = self.correr(self.pr(COMPLETO.replace("## Objetivo", "    ## Objetivo")), {})
+        self.assertEqual(rc, 1)
+        self.assertIn("`## Objetivo`", salida)
+
+    def test_cuerpo_con_valla_de_acentos_cerrada_con_tildes_falla(self):
+        rc, salida = self.correr(self.pr("## Objetivo\nUno.\n```\n~~~\n## Hecho cuando\nDos.\n## Prueba\nTres.\n"), {})
+        self.assertEqual(rc, 1)
+        self.assertIn("`## Prueba`", salida)
 
 
 if __name__ == "__main__":
