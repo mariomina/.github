@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.21.0](https://github.com/mariomina/.github/compare/v1.20.1...v1.21.0) (2026-12-11)
+
+
+### Novedades
+
+* **pr:** check de consistencia (nombres viejos y rutas) y contrato de PR según CommonMark ([#99](https://github.com/mariomina/.github/issues/99)) ([f655ebf](https://github.com/mariomina/.github/commit/f655ebf136a60bc22c2932914969c2eb35f5cf92))
+
 ## [1.20.1](https://github.com/mariomina/.github/compare/v1.20.0...v1.20.1) (2026-12-11)
 
 
