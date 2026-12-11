@@ -13,6 +13,9 @@ concurrency:
   group: pr-${{ github.event.pull_request.number }}
   cancel-in-progress: ${{ github.event.action == 'synchronize' }}
 
+# El job `pr` llama a la acción `acciones/pr`, que corre en este orden: título convencional, `Contrato de PR`
+# (`## Objetivo`, `## Hecho cuando`, `## Prueba`, según CommonMark), `Consistencia (nombres viejos y rutas)`
+# (`scripts/consistencia.py`), AGENTS.md, secretos y CI de Python; después, los tests de los scripts.
 jobs:
   pr:
     runs-on: ubuntu-slim

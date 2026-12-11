@@ -3,7 +3,7 @@
 tipo-repo: producto
 autonomia: 0
 
-Valores por defecto de GitHub (formularios, CONTRIBUTING, SECURITY) y workflows reutilizables que llaman todos los repos de Mario. Las reglas de trabajo son las de `mario-nucleo/instrucciones/global.md`; aquí solo lo propio de este repo. El cuerpo de toda PR lleva las tres secciones del contrato (AD-12): `## Objetivo`, `## Hecho cuando` y `## Prueba`; la plantilla es `.github/pull_request_template.md` y el paso `Contrato de PR` de `acciones/pr` (`scripts/contrato_pr.py`) lo comprueba.
+Valores por defecto de GitHub (formularios, CONTRIBUTING, SECURITY) y workflows reutilizables que llaman todos los repos de Mario. Las reglas de trabajo son las de `mario-nucleo/instrucciones/global.md`; aquí solo lo propio de este repo. El cuerpo de toda PR lleva las tres secciones del contrato (AD-12): `## Objetivo`, `## Hecho cuando` y `## Prueba`; la plantilla es `.github/pull_request_template.md` y el paso `Contrato de PR` de `acciones/pr` (`scripts/contrato_pr.py`) lo comprueba. El paso `Consistencia (nombres viejos y rutas)` (`scripts/consistencia.py`) lee solo las líneas que añade la PR; la lista de nombres viejos es `scripts/nombres_viejos.txt` (INV-1).
 
 ## Reglas propias
 

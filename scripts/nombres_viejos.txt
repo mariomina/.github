@@ -1,0 +1,5 @@
+# Nombres viejos que ya no deben aparecer en las líneas que añade una PR (scripts/consistencia.py, INV-1).
+# Una entrada por línea: `nombre  # motivo`. Sin `/` final es una palabra (no cuenta dentro de otra palabra
+# ni seguida de `#<n>`, que es un enlace a una issue o PR); con `/` final es un prefijo de ruta.
+mario-home  # repo renombrado: lo que era mario-home vive en mario-nucleo
+entorno/  # carpeta retirada; el entorno de un repo se describe en su AGENTS.md

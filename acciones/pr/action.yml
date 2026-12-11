@@ -7,10 +7,13 @@
 #       agents-md: "false"   # si el filtro global ya comprueba el AGENTS.md del repo (mario-nucleo)
 # El contrato de PR lee el cuerpo del evento: para que se repita al editar el cuerpo, el `on: pull_request` del
 # llamador incluye `types: [opened, edited, synchronize, reopened]`.
-# El paso de secretos lee los archivos de la PR por la API con el mismo token: no necesita historia en el checkout.
+# Los pasos de consistencia y de secretos leen los archivos de la PR por la API con el mismo token: no necesitan historia en el checkout (consistencia sí lee el checkout
+# para comprobar que una ruta citada existe).
+# Pasos, en orden: título convencional, contrato de PR (`## Objetivo`, `## Hecho cuando`, `## Prueba`), consistencia
+# (nombres viejos y rutas inexistentes en las líneas que añade la PR), AGENTS.md, secretos, conflictos y Python.
 # Cada paso corre aunque falle el anterior: un título mal escrito no oculta el resultado de los tests.
 name: pr
-description: Título convencional, contrato de PR, estructura de AGENTS.md, secretos y CI de Python (uv) en un solo job.
+description: Título convencional, contrato de PR, consistencia, estructura de AGENTS.md, secretos y CI de Python (uv) en un solo job.
 
 inputs:
   token:
@@ -26,8 +29,11 @@ inputs:
     description: Logins exentos del contrato, separados por comas (escriben su propio cuerpo)
     default: "dependabot[bot]"
   contrato-ramas-exentas:
-    description: Prefijos de rama exentos del contrato, separados por comas (release-please abre desde `release-please--`)
-    default: "release-please--"
+    description: Prefijos de rama exentos del contrato, separados por comas (release-please abre desde `release-please--branches--`)
+    default: "release-please--branches--"
+  consistencia:
+    description: Fallar ante un nombre viejo (scripts/nombres_viejos.txt) o una ruta inexistente en las líneas que añade la PR
+    default: "true"
   agents-md:
     description: Comprobar el AGENTS.md con el filtro global (modo repo)
     default: "true"
@@ -70,6 +76,13 @@ runs:
         CONTRATO_EXENTOS: ${{ inputs.contrato-exentos }}
         CONTRATO_RAMAS_EXENTAS: ${{ inputs.contrato-ramas-exentas }}
       run: python3 -I "$GITHUB_ACTION_PATH/../../scripts/contrato_pr.py"
+    - name: Consistencia (nombres viejos y rutas)
+      if: ${{ !cancelled() && inputs.consistencia == 'true' && startsWith(github.event_name, 'pull_request') }}
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        PR: ${{ github.event.pull_request.number }}
+      run: python3 -I "$GITHUB_ACTION_PATH/../../scripts/consistencia.py" "$PR"
     - name: AGENTS.md (filtro global, modo repo)
       if: ${{ !cancelled() && inputs.agents-md == 'true' }}
       shell: bash
