@@ -5,8 +5,8 @@ Mira solo las líneas que añade la PR (como `secretos.py`): un repo con histori
   issue o PR (`dueño/nombre#134`, `nombre#134`, `github.com/.../nombre/issues/134`) no cuenta.
 - Ruta inexistente: en un `.md`, un `token/con/barra` entre acentos graves cuyo primer segmento existe en la raíz
   del repo y que no existe en el checkout. Solo rutas simples: sin `~`, `/`, `$`, `.` iniciales ni URL.
-No se miran `CHANGELOG.md`, `_bmad-output/`, `docs/investigaciones/`, la lista, ni `scripts/tests/` (historia o
-datos de prueba).
+No se miran `CHANGELOG.md`, `_bmad-output/`, `docs/investigaciones/`, `.nucleo/` (registro de correcciones: filas
+copiadas byte a byte, E04 de mario-nucleo), la lista, ni `scripts/tests/` (historia o datos de prueba).
 Falla con `::error file=<archivo>,line=<n>::<motivo>` y sale con 1.
 Uso en CI: GH_TOKEN=… GITHUB_REPOSITORY=dueño/repo python3 -I scripts/consistencia.py <número de PR>
 Uso local: git diff origin/main...HEAD | python3 -I scripts/consistencia.py --diff [archivo ...]   (raíz = cwd)
@@ -23,7 +23,7 @@ RE_ARCHIVO = re.compile(r"^\+\+\+ (?:b/(.*)|/dev/null)$")
 RE_TOKEN = re.compile(r"`([^`\s]+)`")
 RE_RUTA = re.compile(r"^[\w.@+/-]+$")
 RE_LINEA = re.compile(r":\d+(?:-\d+)?$")
-IGNORADOS_PREFIJO = ("_bmad-output/", "docs/investigaciones/", "scripts/tests/")
+IGNORADOS_PREFIJO = ("_bmad-output/", "docs/investigaciones/", ".nucleo/", "scripts/tests/")
 IGNORADOS_EXACTOS = ("scripts/nombres_viejos.txt",)
 IGNORADOS_NOMBRE = ("CHANGELOG.md",)
 
