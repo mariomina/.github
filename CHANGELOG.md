@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.21.1](https://github.com/mariomina/.github/compare/v1.21.0...v1.21.1) (2026-12-11)
+
+
+### Correcciones
+
+* **consistencia:** no mirar .nucleo/, el registro de correcciones copiado byte a byte ([#101](https://github.com/mariomina/.github/issues/101)) ([5ecff19](https://github.com/mariomina/.github/commit/5ecff19c6952513bdc757909b55c0e210b836e26))
+
 ## [1.21.0](https://github.com/mariomina/.github/compare/v1.20.1...v1.21.0) (2026-12-11)
 
 
