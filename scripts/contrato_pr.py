@@ -21,8 +21,12 @@ def faltan(cuerpo):
     texto = COMENTARIO.sub("", cuerpo or "").replace("\r\n", "\n")
     contenido = {}
     actual = None
+    en_bloque = False
     for linea in texto.split("\n"):
-        m = TITULO.match(linea.strip())
+        # Dentro de un bloque de código (``` o ~~~), un `## ...` es texto, no un título.
+        if linea.strip().startswith(("```", "~~~")):
+            en_bloque = not en_bloque
+        m = None if en_bloque else TITULO.match(linea.strip())
         # Un `###` o más es texto de la sección en curso; `#` y `##` la cierran.
         if m and len(m.group(1)) <= 2:
             actual = m.group(2).strip() if m.group(1) == "##" else None

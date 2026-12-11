@@ -45,6 +45,11 @@ class Faltan(unittest.TestCase):
     def test_subtitulo_es_texto_de_la_seccion(self):
         self.assertEqual(contrato_pr.faltan(COMPLETO.replace("Tres.", "### Caso\n- ok")), [])
 
+    def test_titulo_dentro_de_un_bloque_de_codigo_no_cuenta(self):
+        cuerpo = COMPLETO.split("## Prueba")[0] + "```\n## Prueba\nTres.\n```\n"
+        self.assertEqual(contrato_pr.faltan(cuerpo), ["Prueba"])
+        self.assertEqual(contrato_pr.faltan(COMPLETO.replace("Tres.", "```\n## Otra\n```")), [])
+
     def test_comentarios_y_crlf(self):
         cuerpo = COMPLETO.replace("Tres.", "<!-- pista -->").replace("\n", "\r\n")
         self.assertEqual(contrato_pr.faltan(cuerpo), ["Prueba"])
@@ -59,6 +64,26 @@ class Exentos(unittest.TestCase):
     def test_lista_admite_comas_y_espacios(self):
         self.assertEqual(contrato_pr.lista("a[bot], b\nc"), ["a[bot]", "b", "c"])
         self.assertEqual(contrato_pr.lista(None), [])
+
+
+def valor_por_defecto(texto, entrada):
+    """El `default:` de una entrada de `inputs:` en un action.yml, sin depender de PyYAML."""
+    lineas = texto.splitlines()
+    inicio = lineas.index(f"  {entrada}:")
+    for linea in lineas[inicio + 1 :]:
+        if not linea.startswith("    "):
+            break
+        if linea.strip().startswith("default:"):
+            return linea.split(":", 1)[1].strip().strip('"')
+    return None
+
+
+class ExentosPorDefecto(unittest.TestCase):
+    def test_la_accion_exime_por_defecto_a_dependabot_y_a_release_please(self):
+        accion = (RAIZ / "acciones" / "pr" / "action.yml").read_text(encoding="utf-8")
+        self.assertEqual(valor_por_defecto(accion, "contrato"), "true")
+        self.assertEqual(valor_por_defecto(accion, "contrato-exentos"), "dependabot[bot]")
+        self.assertEqual(valor_por_defecto(accion, "contrato-ramas-exentas"), "release-please--")
 
 
 class Main(unittest.TestCase):
