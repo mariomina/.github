@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.22.2](https://github.com/mariomina/.github/compare/v1.22.1...v1.22.2) (2026-12-15)
+
+
+### Correcciones
+
+* **acciones:** `pasos()` cuenta el paso con el guion solo en su línea ([#112](https://github.com/mariomina/.github/issues/112)) ([667bc41](https://github.com/mariomina/.github/commit/667bc41c07242f9bd038f905bfd7671d2f1f196a))
+
 ## [1.22.1](https://github.com/mariomina/.github/compare/v1.22.0...v1.22.1) (2026-12-15)
 
 
