@@ -23,8 +23,9 @@ except ImportError:
 
 RAIZ = Path(__file__).resolve().parents[2]
 ACCION = RAIZ / "acciones" / "pr" / "action.yml"
-# Paso de `runs.steps` → la palabra con la que lo nombran los dos textos. `Lint` y `Tests` corren el CI de
-# Python del repo que llama, y los dos textos los anuncian juntos con ese nombre.
+# Paso de `runs.steps` → la palabra con la que lo nombran los dos textos. Varios pasos pueden compartir
+# palabra cuando los dos textos los anuncian juntos: `Detectar Python` y `Tests` son el CI de Python del repo
+# que llama, y `Detectar lint` y `Lint` son el lint con ruff, que se enciende o no según la configuración.
 PASOS = {
     "Título convencional": "título convencional",
     "Contrato de PR (Objetivo, Hecho cuando, Prueba)": "contrato de PR",
@@ -34,7 +35,8 @@ PASOS = {
     "Reglas resolubles (filas que añade la PR)": "reglas resolubles",
     "Sin marcas de conflicto": "marcas de conflicto",
     "Detectar Python": "Python",
-    "Lint": "Python",
+    "Detectar lint": "ruff",
+    "Lint": "ruff",
     "Tests": "Python",
 }
 # Pasos que no comprueban nada: montan lo que el siguiente necesita. El de `setup-uv` no lleva `name`, así

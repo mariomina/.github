@@ -1,5 +1,7 @@
 # Workflow reutilizable: CI de Python con uv.
-# Si el repo no tiene pyproject.toml, solo comprueba que no quedan marcas de conflicto.
+# Gemelo de los pasos de Python de `acciones/pr`: el lint depende de que el repo tenga configuración de ruff
+# (`lint-config` o descubierta) y `uv sync` y `pytest` dependen de `pyproject.toml`.
+# Si el repo no tiene ninguna de las dos, solo comprueba que no quedan marcas de conflicto.
 name: ci-python
 
 on:
@@ -8,6 +10,22 @@ on:
       python-version:
         type: string
         default: "3.12"
+      lint:
+        description: Permitir el paso de lint (ruff); con "false" no corre aunque el repo tenga configuración
+        type: string
+        default: "true"
+      lint-config:
+        description: |
+          Ruta de la configuración de ruff; el paso corre solo si esa ruta existe y se pasa a `ruff check --config`.
+          Vacío: se busca `ruff.toml`, `.ruff.toml` y un `[tool.ruff]` en `pyproject.toml`, en ese orden.
+        type: string
+        default: ""
+      lint-version:
+        description: |
+          Versión exacta de ruff que corre el paso Lint: siempre es esta, nunca la que declare el repo.
+          Un repo que use otra versión la pasa por aquí.
+        type: string
+        default: "0.17.7"
 
 permissions:
   contents: read
@@ -24,24 +42,53 @@ jobs:
           git grep -nE '^(<<<<<<<|>>>>>>>) ' -- . ':!*.lock' || rc=$?
           if [ "$rc" -eq 0 ]; then echo "::error::Quedan marcas de conflicto"; exit 1; fi
           if [ "$rc" -gt 1 ]; then echo "::error::git grep falló ($rc)"; exit "$rc"; fi
+      # Sin la entrada `python`: este workflow entero es el CI de Python. `!cancelled()` para que una marca de
+      # conflicto no deje mudos a `Instalar` y `Tests`, igual que en la acción.
       - name: Detectar Python
         id: py
+        if: ${{ !cancelled() }}
         run: |
           if [ -f pyproject.toml ]; then echo "hay=true" >> "$GITHUB_OUTPUT"; else echo "hay=false" >> "$GITHUB_OUTPUT"; fi
+      - name: Detectar lint
+        id: lint
+        if: ${{ !cancelled() && inputs.lint == 'true' }}
+        env:
+          LINT_CONFIG: ${{ inputs.lint-config }}
+        run: |
+          config="$LINT_CONFIG"
+          if [ -n "$config" ]; then
+            if [ ! -f "$config" ]; then
+              echo "::warning::lint-config apunta a $config, que no existe: el paso Lint no corre"
+              config=""
+            fi
+          else
+            for c in ruff.toml .ruff.toml; do
+              if [ -f "$c" ]; then config="$c"; break; fi
+            done
+            if [ -z "$config" ] && [ -f pyproject.toml ] && grep -q '^\[tool\.ruff' pyproject.toml; then
+              config="pyproject.toml"
+            fi
+          fi
+          if [ -z "$config" ]; then echo "Sin configuración de ruff: el paso Lint no corre"; fi
+          echo "config=$config" >> "$GITHUB_OUTPUT"
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-        if: steps.py.outputs.hay == 'true'
+        if: ${{ !cancelled() && (steps.py.outputs.hay == 'true' || steps.lint.outputs.config != '') }}
         with:
           python-version: ${{ inputs.python-version }}
+      # `uv tool run` corre ruff fuera del repo: no hace falta `uv sync` ni que el repo sea instalable.
+      - name: Lint
+        if: ${{ !cancelled() && steps.lint.outputs.config != '' }}
+        env:
+          LINT_CONFIG: ${{ steps.lint.outputs.config }}
+          LINT_VERSION: ${{ inputs.lint-version }}
+        run: uv tool run --from "ruff==$LINT_VERSION" ruff check --config "$LINT_CONFIG" .
       - name: Instalar
-        if: steps.py.outputs.hay == 'true'
+        id: instalar
+        if: ${{ !cancelled() && steps.py.outputs.hay == 'true' }}
         run: |
           if [ -f uv.lock ]; then uv sync --locked --all-extras --dev; else uv sync --all-extras --dev; fi
-      - name: Lint
-        if: steps.py.outputs.hay == 'true'
-        # Usa la versión de ruff del proyecto si la declara; si no, la fijada aquí
-        run: if [ -x .venv/bin/ruff ]; then uv run ruff check .; else uv run --with ruff==0.17.5 ruff check .; fi
       - name: Tests
-        if: steps.py.outputs.hay == 'true'
+        if: ${{ !cancelled() && steps.instalar.outcome == 'success' }}
         run: |
           if [ ! -d tests ]; then echo "Sin carpeta tests/"; exit 0; fi
           # Usa la versión de pytest del proyecto si la declara; si no, la fijada aquí
