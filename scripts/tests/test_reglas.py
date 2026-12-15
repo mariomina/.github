@@ -1,5 +1,6 @@
 """El paso de reglas juzga solo las filas que la PR añade al registro, y calla donde no hay registrar.py."""
 import io
+import os
 import subprocess
 import sys
 import tempfile
@@ -33,6 +34,59 @@ sys.exit(1 if malas else 0)
 VIEJO = "import sys\nsys.exit(0)\n"  # un registrar.py anterior a la historia: sin la orden `checks`
 # Un registrar.py del repo que no arranca: no es lo mismo que «no trae la orden», y el paso no puede callar.
 ROTO = 'import sys\nprint("SyntaxError de mentira", file=sys.stderr)\nsys.exit(2)\n'
+# Un registrar.py sin la orden `checks` que usa esa palabra en su descripción: buscarla en toda la ayuda lo
+# daría por compatible y el paso saldría con 1 (`invalid choice: 'checks'`) en vez de callar.
+HOMÓNIMO = '''\
+import argparse
+p = argparse.ArgumentParser(description="registro de correcciones; los checks se resuelven a mano")
+s = p.add_subparsers(dest="orden", required=True)
+s.add_parser("anotar")
+p.parse_args()
+'''
+# Un registrar.py que apunta en un archivo el entorno que ve, uno por orden recibida (`--help` y `checks`).
+ESPÍA = '''\
+import argparse, os, sys
+from pathlib import Path
+Path(f"visto-{sys.argv[1].strip('-')}.txt").write_text(repr(dict(os.environ)), encoding="utf-8")
+p = argparse.ArgumentParser()
+s = p.add_subparsers(dest="orden", required=True)
+c = s.add_parser("checks")
+c.add_argument("--lineas")
+p.parse_args()
+'''
+# Lo que el paso `Reglas resolubles` puede tener en su entorno: lo que le pasa `acciones/pr`, lo que exporta
+# el job que la llama y lo que pone el runner sin que nadie lo declare.
+CREDENCIALES_DEL_PASO = {
+    "GH_TOKEN": "no-debe-verse-1",
+    "GH_TOKEN_ESCALA_AGENCIA": "no-debe-verse-2",
+    "GITHUB_TOKEN": "no-debe-verse-3",
+    "ACTIONS_RUNTIME_TOKEN": "no-debe-verse-4",
+    "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "no-debe-verse-5",
+    "APP_PRIVATE_KEY": "no-debe-verse-6",
+    "SSH_AUTH_SOCK": "no-debe-verse-7",
+}
+# La ayuda real de `automejora/registrar.py` de mario-nucleo en la rama `e08-s3-regla`
+# (mariomina/mario-nucleo#572), que es quien produce el formato que lee el paso.
+AYUDA_DEL_NÚCLEO = '''\
+usage: registrar.py [-h] {anotar,regla,checks,clases,repartir} ...
+
+Registro de correcciones de Mario, un archivo por repo: `<raíz
+git>/.nucleo/correcciones.jsonl`.
+
+positional arguments:
+  {anotar,regla,checks,clases,repartir}
+    anotar              añade una fila al registro del repo actual
+    regla               pone la regla de la fila n
+    checks              resuelve las `regla` de tipo check; sale con 1 si una
+                        no resuelve
+    clases              filas por clase; sale con 1 si una clase repetida no
+                        tiene regla
+    repartir            copia las filas de un repo del archivo global a su
+                        copia
+
+options:
+  -h, --help            show this help message and exit
+'''
 
 
 def diff(archivo, primera, *lineas):
@@ -87,6 +141,48 @@ class SinNadaQueJuzgar(Base):
         codigo, salida = self.correr(diff(reglas.REGISTRO, 7, '{"n": 7}'))
         self.assertEqual(codigo, 0)
         self.assertIn("`checks`", salida)
+
+    def test_un_registrar_py_que_solo_nombra_checks_en_su_descripcion_pasa(self):
+        """La orden se busca en la lista de órdenes de argparse, no en toda la ayuda."""
+        self.registrar(HOMÓNIMO)
+        codigo, salida = self.correr(diff(reglas.REGISTRO, 7, '{"n": 7}'))
+        self.assertEqual(codigo, 0)
+        self.assertIn("no trae la orden", salida)
+
+
+class ÓrdenesDeLaAyuda(unittest.TestCase):
+    def test_las_ordenes_salen_de_la_ayuda_real_del_nucleo(self):
+        self.assertEqual(reglas.ordenes(AYUDA_DEL_NÚCLEO),
+                         {"anotar", "regla", "checks", "clases", "repartir"})
+
+
+class MínimoPrivilegio(Base):
+    """`registrar.py` es código de la PR y juzga filas sin autenticarse: corre sin las credenciales del paso."""
+
+    def visto(self, archivo):
+        self.registrar(ESPÍA)
+        entorno = dict(CREDENCIALES_DEL_PASO, GITHUB_REPOSITORY="mariomina/.github")
+        with mock.patch.dict(os.environ, entorno):
+            self.correr(diff(reglas.REGISTRO, 7, '{"n": 7}'))
+        return (self.raiz / archivo).read_text(encoding="utf-8")
+
+    def test_no_ve_las_credenciales_cuando_se_le_pregunta_por_la_orden(self):
+        visto = self.visto("visto-help.txt")
+        self.assertNotIn("no-debe-verse", visto)
+        self.assertIn("GITHUB_REPOSITORY", visto)
+        self.assertIn("PATH", visto)
+
+    def test_no_ve_las_credenciales_cuando_juzga_las_filas(self):
+        visto = self.visto("visto-checks.txt")
+        self.assertNotIn("no-debe-verse", visto)
+        self.assertIn("GITHUB_REPOSITORY", visto)
+        self.assertIn("PATH", visto)
+
+    def test_la_configuracion_de_git_por_entorno_se_va_entera(self):
+        """`GIT_CONFIG_COUNT` sin su `GIT_CONFIG_KEY_0` deja a git sin arrancar, y `registrar.py` usa git."""
+        entorno = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "user.name",
+                   "GIT_CONFIG_VALUE_0": "Mario", "PATH": "/usr/bin"}
+        self.assertEqual(reglas.sin_credenciales(entorno), {"PATH": "/usr/bin"})
 
 
 class RegistrarRoto(Base):

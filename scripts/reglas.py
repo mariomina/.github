@@ -6,6 +6,8 @@ repo, que guarda la única definición de qué forma tiene una `regla` de tipo c
 aquí no se reimplementa.
 El paso no hace nada y sale con 0 cuando la PR no añade ninguna fila, cuando el repo no tiene
 `automejora/registrar.py`, o cuando ese `registrar.py` todavía no trae la orden `checks`.
+Ese `registrar.py` es código de la PR, así que corre con el mínimo privilegio: el entorno del paso sin
+ninguna credencial, que para juzgar filas no necesita.
 Falla con `::error file=<archivo>,line=<n>::<motivo>` y sale con 1, también si el `registrar.py` del repo
 está roto: lo que no se ha podido juzgar no pasa por bueno.
 Uso en CI: GH_TOKEN=… GITHUB_REPOSITORY=dueño/repo python3 -I scripts/reglas.py <número de PR>
@@ -13,6 +15,7 @@ Uso local: git diff origin/main...HEAD | python3 -I scripts/reglas.py --diff [ar
 Solo biblioteca estándar.
 """
 import importlib.util
+import os
 import re
 import subprocess
 import sys
@@ -22,7 +25,16 @@ AQUI = Path(__file__).resolve().parent
 REGISTRO = ".nucleo/correcciones.jsonl"
 REGISTRAR = "automejora/registrar.py"
 ORDEN = "checks"
+# Un nombre que lleve uno de estos trozos lleva una credencial: el `GH_TOKEN` del paso y los `GH_TOKEN_<DUEÑO>`
+# o `GITHUB_TOKEN` que exporte el job, el `ACTIONS_RUNTIME_TOKEN` y el `ACTIONS_ID_TOKEN_REQUEST_TOKEN` del
+# runner, un `APP_PRIVATE_KEY` o el `SSH_AUTH_SOCK` de un agente. Se va por el nombre, no por una lista: el job
+# que llama a la acción puede exportar cualquiera.
+CREDENCIALES = ("TOKEN", "SECRET", "PASSWORD", "CREDENTIAL", "KEY", "AUTH")
+# La configuración de git por entorno se va entera: un `GIT_CONFIG_VALUE_<n>` puede llevar la cabecera con el
+# token, y dejar `GIT_CONFIG_COUNT` sin su `GIT_CONFIG_KEY_<n>` deja a git sin arrancar (`registrar.py` lo usa).
+FAMILIA_GIT = "GIT_CONFIG_"
 RE_FALLO = re.compile(r"^(?P<archivo>[^\s:]+):(?P<linea>\d+): (?P<motivo>.+)$")
+RE_ORDENES = re.compile(r"\{([^{}]+)\}")
 
 
 def hermano(nombre):
@@ -31,6 +43,22 @@ def hermano(nombre):
     modulo = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(modulo)
     return modulo
+
+
+def sin_credenciales(entorno=None):
+    """El entorno del paso sin ninguna credencial, para el `registrar.py` de la PR (mínimo privilegio)."""
+    entorno = os.environ if entorno is None else entorno
+    return {n: v for n, v in entorno.items()
+            if not (n.upper().startswith(FAMILIA_GIT) or any(t in n.upper() for t in CREDENCIALES))}
+
+
+def ordenes(ayuda):
+    """Las órdenes que anuncia argparse: los grupos `{anotar,checks,…}`, no la ayuda entera.
+
+    Buscar la orden en todo el texto da un falso positivo con una descripción que use esa palabra, y el
+    paso saldría con 1 (`invalid choice`) donde no hay nada que juzgar.
+    """
+    return {o.strip() for grupo in RE_ORDENES.findall(ayuda) for o in grupo.split(",")}
 
 
 def filas_añadidas(archivos):
@@ -49,12 +77,13 @@ def soporta_checks(raiz, ejecutar=subprocess.run):
     registrar = raiz / REGISTRAR
     if not registrar.is_file():
         return "calla", f"Reglas: el repo no tiene {REGISTRAR}"
-    hecho = ejecutar([sys.executable, "-I", str(registrar), "--help"], capture_output=True, text=True, cwd=raiz)
+    hecho = ejecutar([sys.executable, "-I", str(registrar), "--help"],
+                     capture_output=True, text=True, cwd=raiz, env=sin_credenciales())
     if hecho.returncode != 0:
         aviso = (f"::error file={REGISTRAR}::Reglas: `{REGISTRAR} --help` salió con {hecho.returncode};"
                  f" las filas que la PR añade a {REGISTRO} no se han podido juzgar")
         return "roto", aviso + "\n" + (hecho.stderr or "").strip()
-    if ORDEN not in hecho.stdout:
+    if ORDEN not in ordenes(hecho.stdout):
         return "calla", f"Reglas: el {REGISTRAR} del repo no trae la orden `{ORDEN}`"
     return "si", ""
 
@@ -62,7 +91,7 @@ def soporta_checks(raiz, ejecutar=subprocess.run):
 def juzgar(raiz, filas, ejecutar=subprocess.run):
     """`(salida, texto)` de `registrar.py checks` sobre esas filas."""
     orden = [sys.executable, "-I", str(raiz / REGISTRAR), ORDEN, "--lineas", ",".join(str(n) for n in filas)]
-    hecho = ejecutar(orden, capture_output=True, text=True, cwd=raiz)
+    hecho = ejecutar(orden, capture_output=True, text=True, cwd=raiz, env=sin_credenciales())
     return hecho.returncode, (hecho.stdout or "") + (hecho.stderr or "")
 
 
