@@ -25,15 +25,20 @@ AQUI = Path(__file__).resolve().parent
 REGISTRO = ".nucleo/correcciones.jsonl"
 REGISTRAR = "automejora/registrar.py"
 ORDEN = "checks"
-# Lo único que pasa al hijo, por lo que usan `python3 -I` (que ya ignora las `PYTHON*`), git y la orden
-# `checks`: `PATH`, porque `registrar.py` llama a `git` por el nombre; `HOME`, porque git lee de ahí la
-# configuración global (el `safe.directory` que escribe `actions/checkout`); y `LANG`/`LC_ALL`, para la
-# codificación del texto que escriben git y `registrar.py`. Es una lista de lo que pasa y no un filtro de
-# nombres sospechosos, que deja entrar cualquier credencial con un nombre que no previó (`GH_PAT`, `DB_PASS`,
+# Lo único que pasa al hijo. `python3 -I` ya ignora las `PYTHON*`, así que quedan dos, y cada prueba de
+# `SoloLoQueNecesita` mide por qué está:
+#   `PATH`:  `registrar.py` llama a `git` por el nombre, y el `PATH` que recibe decide qué `git` corre. Sin
+#            él la búsqueda se queda en el `/bin:/usr/bin` de `execvp`, que no tiene por qué traerlo.
+#   `HOME`:  `registrar.py` resuelve `Path.home()` al importarse, y git lee de ahí la configuración global
+#            que haya puesto el job. No la de `actions/checkout`, que escribe su `safe.directory` en un HOME
+#            temporal y lo borra al acabar su paso.
+# `LANG` y `LC_ALL` no hacen falta: sin ellas el hijo sigue leyendo y escribiendo en UTF-8 (PEP 538 y 540),
+# el texto acentuado de sus fallos incluido. Es una lista de lo que pasa y no un filtro de nombres
+# sospechosos, que deja entrar cualquier credencial con un nombre que no previó (`GH_PAT`, `DB_PASS`,
 # `DATABASE_URL`), y el job que llama a la acción puede exportar la que quiera.
 # `GIT_CONFIG_COUNT`/`KEY_<n>`/`VALUE_<n>` tampoco pasan: un `VALUE_<n>` puede llevar la cabecera con el token,
 # y git arranca igual sin ellos (la configuración del repo y la global siguen en su sitio).
-PERMITIDAS = ("PATH", "HOME", "LANG", "LC_ALL")
+PERMITIDAS = ("PATH", "HOME")
 RE_FALLO = re.compile(r"^(?P<archivo>[^\s:]+):(?P<linea>\d+): (?P<motivo>.+)$")
 RE_ORDENES = re.compile(r"\{([^{}]+)\}")
 
