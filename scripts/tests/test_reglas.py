@@ -3,13 +3,16 @@ import io
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import reglas  # noqa: E402
+from test_contrato_pr import valor_por_defecto  # noqa: E402
 
 RAIZ = Path(__file__).resolve().parents[2]
 # Un `registrar.py` mínimo con la misma interfaz que el del núcleo: `--help` nombra `checks`, y `checks
@@ -28,6 +31,8 @@ for n in malas:
 sys.exit(1 if malas else 0)
 '''
 VIEJO = "import sys\nsys.exit(0)\n"  # un registrar.py anterior a la historia: sin la orden `checks`
+# Un registrar.py del repo que no arranca: no es lo mismo que «no trae la orden», y el paso no puede callar.
+ROTO = 'import sys\nprint("SyntaxError de mentira", file=sys.stderr)\nsys.exit(2)\n'
 
 
 def diff(archivo, primera, *lineas):
@@ -84,6 +89,17 @@ class SinNadaQueJuzgar(Base):
         self.assertIn("`checks`", salida)
 
 
+class RegistrarRoto(Base):
+    def test_un_registrar_py_que_no_arranca_falla_y_muestra_su_stderr(self):
+        """Lo que no se ha podido juzgar no pasa por bueno: `--help` con código != 0 es un fallo del paso."""
+        self.registrar(ROTO)
+        codigo, salida = self.correr(diff(reglas.REGISTRO, 7, '{"n": 7}'))
+        self.assertEqual(codigo, 1)
+        self.assertIn("::error", salida)
+        self.assertIn("SyntaxError de mentira", salida)
+        self.assertNotIn("no trae la orden", salida)
+
+
 class Juicio(Base):
     def test_una_fila_con_check_roto_falla_nombrando_archivo_y_linea(self):
         self.registrar()
@@ -112,13 +128,45 @@ class Juicio(Base):
         self.assertEqual(orden[-3:], ["checks", "--lineas", "7"])
 
 
+class ArchivosSinPatch(Base):
+    """La API no da `patch` de un binario ni de un archivo enorme: el paso lo avisa en vez de callar."""
+
+    def correr_pr(self, items):
+        secretos = reglas.hermano("secretos")
+        falso = types.SimpleNamespace(añadidas=secretos.añadidas, archivos_de_la_pr=lambda pr: items)
+        salida = io.StringIO()
+        with mock.patch.object(reglas, "hermano", lambda nombre: falso), redirect_stdout(salida):
+            codigo = reglas.main(["reglas.py", "7"], raiz=self.raiz)
+        return codigo, salida.getvalue()
+
+    def test_avisa_cuando_la_api_no_trae_el_patch(self):
+        self.registrar()
+        codigo, salida = self.correr_pr([{"status": "modified", "filename": reglas.REGISTRO}])
+        self.assertEqual(codigo, 0)
+        self.assertIn("::warning::1 archivos sin patch", salida)
+
+    def test_con_el_patch_de_todos_los_archivos_no_avisa(self):
+        self.registrar()
+        item = {"status": "modified", "filename": reglas.REGISTRO, "patch": '@@ -0,0 +7,1 @@\n+{"n": 7}'}
+        codigo, salida = self.correr_pr([item])
+        self.assertEqual(codigo, 1)
+        self.assertNotIn("::warning::", salida)
+
+
 class Cableado(unittest.TestCase):
+    def accion(self):
+        return (RAIZ / "acciones" / "pr" / "action.yml").read_text(encoding="utf-8")
+
     def test_la_accion_tiene_el_paso_y_el_input(self):
-        accion = (RAIZ / "acciones" / "pr" / "action.yml").read_text(encoding="utf-8")
+        accion = self.accion()
         self.assertIn("  reglas:\n", accion)
         self.assertIn("- name: Reglas resolubles (filas que añade la PR)", accion)
         self.assertIn("inputs.reglas == 'true'", accion)
         self.assertIn("scripts/reglas.py", accion)
+
+    def test_el_paso_viene_encendido_por_defecto(self):
+        """Un repo que no nombra la entrada `reglas` tiene el paso: el valor por defecto es `true`."""
+        self.assertEqual(valor_por_defecto(self.accion(), "reglas"), "true")
 
 
 if __name__ == "__main__":

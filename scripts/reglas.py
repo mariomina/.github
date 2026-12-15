@@ -6,7 +6,8 @@ repo, que guarda la única definición de qué forma tiene una `regla` de tipo c
 aquí no se reimplementa.
 El paso no hace nada y sale con 0 cuando la PR no añade ninguna fila, cuando el repo no tiene
 `automejora/registrar.py`, o cuando ese `registrar.py` todavía no trae la orden `checks`.
-Falla con `::error file=<archivo>,line=<n>::<motivo>` y sale con 1.
+Falla con `::error file=<archivo>,line=<n>::<motivo>` y sale con 1, también si el `registrar.py` del repo
+está roto: lo que no se ha podido juzgar no pasa por bueno.
 Uso en CI: GH_TOKEN=… GITHUB_REPOSITORY=dueño/repo python3 -I scripts/reglas.py <número de PR>
 Uso local: git diff origin/main...HEAD | python3 -I scripts/reglas.py --diff [archivo ...]   (raíz = cwd)
 Solo biblioteca estándar.
@@ -38,17 +39,24 @@ def filas_añadidas(archivos):
 
 
 def soporta_checks(raiz, ejecutar=subprocess.run):
-    """Si el `registrar.py` del checkout trae la orden `checks`.
+    """`(estado, mensaje)` sobre el `registrar.py` del checkout.
 
-    Un repo sin registrar.py, o con uno anterior a esta historia, no tiene nada que juzgar: el paso calla.
+    `"si"`: trae la orden `checks` y se puede juzgar.
+    `"calla"`: no hay nada que juzgar (el repo no tiene registrar.py, o tiene uno anterior a esta historia).
+    `"roto"`: su `--help` falló. No es lo mismo «no trae la orden» que «no se ha podido preguntar»: un
+    registrar.py que no arranca dejaría pasar sin mirar cualquier `regla` nueva, así que el paso falla.
     """
     registrar = raiz / REGISTRAR
     if not registrar.is_file():
-        return False, f"Reglas: el repo no tiene {REGISTRAR}"
+        return "calla", f"Reglas: el repo no tiene {REGISTRAR}"
     hecho = ejecutar([sys.executable, "-I", str(registrar), "--help"], capture_output=True, text=True, cwd=raiz)
-    if hecho.returncode != 0 or ORDEN not in hecho.stdout:
-        return False, f"Reglas: el {REGISTRAR} del repo no trae la orden `{ORDEN}`"
-    return True, ""
+    if hecho.returncode != 0:
+        aviso = (f"::error file={REGISTRAR}::Reglas: `{REGISTRAR} --help` salió con {hecho.returncode};"
+                 f" las filas que la PR añade a {REGISTRO} no se han podido juzgar")
+        return "roto", aviso + "\n" + (hecho.stderr or "").strip()
+    if ORDEN not in hecho.stdout:
+        return "calla", f"Reglas: el {REGISTRAR} del repo no trae la orden `{ORDEN}`"
+    return "si", ""
 
 
 def juzgar(raiz, filas, ejecutar=subprocess.run):
@@ -69,6 +77,7 @@ def anotar(texto):
 
 def main(argv, raiz=None, ejecutar=subprocess.run):
     raiz = Path(".").resolve() if raiz is None else raiz
+    sin_patch = 0
     if argv[1:2] == ["--diff"]:
         consistencia = hermano("consistencia")
         fuentes = argv[2:] or ["-"]
@@ -76,17 +85,20 @@ def main(argv, raiz=None, ejecutar=subprocess.run):
         archivos = consistencia.archivos_de_diff(texto)
     elif len(argv) == 2 and argv[1].isdigit():
         secretos = hermano("secretos")
-        archivos, _ = secretos.añadidas(secretos.archivos_de_la_pr(argv[1]))
+        archivos, sin_patch = secretos.añadidas(secretos.archivos_de_la_pr(argv[1]))
     else:
         sys.exit(__doc__)
+    if sin_patch:
+        print(f"::warning::{sin_patch} archivos sin patch en la API (binarios o demasiado grandes): si uno es"
+              f" {REGISTRO}, las filas que la PR le añade no se juzgan")
     filas = filas_añadidas(archivos)
     if not filas:
         print(f"Reglas: la PR no añade filas a {REGISTRO}")
         return 0
-    hay, motivo = soporta_checks(raiz, ejecutar)
-    if not hay:
+    estado, motivo = soporta_checks(raiz, ejecutar)
+    if estado != "si":
         print(motivo)
-        return 0
+        return 1 if estado == "roto" else 0
     salida, texto = juzgar(raiz, filas, ejecutar)
     anotar(texto)
     return 1 if salida else 0
