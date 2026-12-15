@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.22.1](https://github.com/mariomina/.github/compare/v1.22.0...v1.22.1) (2026-12-15)
+
+
+### Correcciones
+
+* **reglas:** el `registrar.py` de la PR corre con solo lo que necesita y sin falsos positivos ([#110](https://github.com/mariomina/.github/issues/110)) ([4b39d74](https://github.com/mariomina/.github/commit/4b39d74d2dc6a4ffeb1b49dc6ea760dbf4c66d46))
+
 ## [1.22.0](https://github.com/mariomina/.github/compare/v1.21.3...v1.22.0) (2026-12-15)
 
 
