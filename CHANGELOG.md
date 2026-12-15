@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.23.0](https://github.com/mariomina/.github/compare/v1.22.2...v1.23.0) (2026-12-15)
+
+
+### Novedades
+
+* **pr:** el paso Lint corre con la configuración de ruff del repo y no con pyproject.toml ([#107](https://github.com/mariomina/.github/issues/107)) ([fb60bc6](https://github.com/mariomina/.github/commit/fb60bc6e4e057c28452462b0fce46a3ed908aa34))
+
 ## [1.22.2](https://github.com/mariomina/.github/compare/v1.22.1...v1.22.2) (2026-12-15)
 
 
