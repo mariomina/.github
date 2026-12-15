@@ -3,3 +3,11 @@
 # ni seguida de `#<n>`, que es un enlace a una issue o PR); con `/` final es un prefijo de ruta.
 mario-home  # repo renombrado: lo que era mario-home vive en mario-nucleo
 entorno/  # carpeta retirada; el entorno de un repo se describe en su AGENTS.md
+instrucciones/  # carpeta retirada de mario-nucleo; las reglas globales están en su REGLAS-GLOBALES.md (#553)
+arneses/  # carpeta de mario-nucleo renombrada a adaptadores/ (#553)
+llavero/  # carpeta de mario-nucleo movida a seguridad/ (#553)
+gabinete/  # carpeta de mario-nucleo movida a bots/jefe-de-gabinete/ (#553)
+casa.json  # entorno de mario-nucleo renombrado a entornos/local.json (#553)
+actualizar-copias.py  # script de mario-nucleo renombrado a git/actualizar_copias.py (#553)
+automejora/recolector.py  # script de mario-nucleo movido a bots/jardinero/recolector.py (#553)
+entornos/disponibilidad.py  # script de mario-nucleo movido a bots/bots_siempre_encendidos.py (#553)

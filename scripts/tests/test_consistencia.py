@@ -61,8 +61,16 @@ class NombresViejos(unittest.TestCase):
         d = "+++ b/a.md\n@@ -1,2 +1,2 @@\n mario-home viejo\n-otro mario-home\n+limpio\n"
         self.assertEqual(consistencia.revisar(consistencia.archivos_de_diff(d), RAIZ, NOMBRES), [])
 
-    def test_la_lista_del_repo_trae_mario_home_y_entorno(self):
-        self.assertEqual(consistencia.cargar_nombres(), ["mario-home", "entorno/"])
+    def test_la_lista_del_repo_trae_los_nombres_retirados(self):
+        self.assertEqual(consistencia.cargar_nombres(), [
+            "mario-home", "entorno/",
+            "instrucciones/", "arneses/", "llavero/", "gabinete/", "casa.json",
+            "actualizar-copias.py", "automejora/recolector.py", "entornos/disponibilidad.py",
+        ])
+
+    def test_los_nombres_de_la_estructura_nueva_no_cuentan(self):
+        texto = "+++ b/a.md\n@@ -0,0 +1 @@\n+`seguridad/llavero.py`, `bots/jefe-de-gabinete/gabinete.py` y `git/actualizar_copias.py`\n"
+        self.assertEqual(consistencia.revisar(consistencia.archivos_de_diff(texto), RAIZ, consistencia.cargar_nombres()), [])
 
 
 class Rutas(unittest.TestCase):
