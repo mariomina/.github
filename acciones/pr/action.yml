@@ -10,12 +10,13 @@
 # Los pasos de consistencia y de secretos leen los archivos de la PR por la API con el mismo token: no necesitan historia en el checkout (consistencia sí lee el checkout
 # para comprobar que una ruta citada existe).
 # Pasos, en orden: título convencional, contrato de PR (`## Objetivo`, `## Hecho cuando`, `## Prueba`), consistencia
-# (nombres viejos y rutas inexistentes en las líneas que añade la PR), AGENTS.md, secretos, conflictos, lint y Python.
+# (nombres viejos y rutas inexistentes en las líneas que añade la PR), AGENTS.md, secretos, reglas resolubles
+# (las `regla` de tipo check de las filas que la PR añade a `.nucleo/correcciones.jsonl`), conflictos, lint y Python.
 # Cada paso corre aunque falle el anterior: un título mal escrito no oculta el resultado de los tests.
 # Dos interruptores distintos: el lint depende de que el repo tenga configuración de ruff (`lint-config` o
 # descubierta); `uv sync` y `pytest` siguen dependiendo de `pyproject.toml`.
 name: pr
-description: Título convencional, contrato de PR, consistencia, estructura de AGENTS.md, secretos, lint (ruff) y CI de Python (uv) en un solo job.
+description: Título convencional, contrato de PR, consistencia, estructura de AGENTS.md, secretos, reglas resolubles, lint (ruff) y CI de Python (uv) en un solo job.
 
 inputs:
   token:
@@ -41,6 +42,9 @@ inputs:
     default: "true"
   secretos:
     description: Buscar secretos con gitleaks en las líneas que añade la PR
+    default: "true"
+  reglas:
+    description: Resolver las `regla` de tipo check de las filas que la PR añade a `.nucleo/correcciones.jsonl`
     default: "true"
   python:
     description: Marcas de conflicto siempre; con pyproject.toml, además instalar y tests con uv
@@ -112,6 +116,15 @@ runs:
         GH_TOKEN: ${{ inputs.token }}
         PR: ${{ github.event.pull_request.number }}
       run: python3 -I "$GITHUB_ACTION_PATH/../../scripts/secretos.py" "$PR"
+    # Una `regla` que nombra un check y no resuelve no es una restricción. El repo que lleva `automejora/registrar.py`
+    # la juzga con su propia orden `checks`; el que no lo lleva, o lo lleva sin esa orden, pasa el paso sin hacer nada.
+    - name: Reglas resolubles (filas que añade la PR)
+      if: ${{ !cancelled() && inputs.reglas == 'true' && startsWith(github.event_name, 'pull_request') }}
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        PR: ${{ github.event.pull_request.number }}
+      run: python3 -I "$GITHUB_ACTION_PATH/../../scripts/reglas.py" "$PR"
     - name: Sin marcas de conflicto
       if: ${{ !cancelled() && inputs.python == 'true' }}
       shell: bash
