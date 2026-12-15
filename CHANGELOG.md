@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.22.0](https://github.com/mariomina/.github/compare/v1.21.3...v1.22.0) (2026-12-15)
+
+
+### Novedades
+
+* **acciones:** el paso `reglas` resuelve las `regla` de tipo check de las filas que añade la PR ([#108](https://github.com/mariomina/.github/issues/108)) ([6c7b146](https://github.com/mariomina/.github/commit/6c7b146c5412a787020e539c612067338d012008))
+
 ## [1.21.3](https://github.com/mariomina/.github/compare/v1.21.2...v1.21.3) (2026-12-15)
 
 
