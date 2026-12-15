@@ -10,10 +10,12 @@
 # Los pasos de consistencia y de secretos leen los archivos de la PR por la API con el mismo token: no necesitan historia en el checkout (consistencia sí lee el checkout
 # para comprobar que una ruta citada existe).
 # Pasos, en orden: título convencional, contrato de PR (`## Objetivo`, `## Hecho cuando`, `## Prueba`), consistencia
-# (nombres viejos y rutas inexistentes en las líneas que añade la PR), AGENTS.md, secretos, conflictos y Python.
+# (nombres viejos y rutas inexistentes en las líneas que añade la PR), AGENTS.md, secretos, conflictos, lint y Python.
 # Cada paso corre aunque falle el anterior: un título mal escrito no oculta el resultado de los tests.
+# Dos interruptores distintos: el lint depende de que el repo tenga configuración de ruff (`lint-config` o
+# descubierta); `uv sync` y `pytest` siguen dependiendo de `pyproject.toml`.
 name: pr
-description: Título convencional, contrato de PR, consistencia, estructura de AGENTS.md, secretos y CI de Python (uv) en un solo job.
+description: Título convencional, contrato de PR, consistencia, estructura de AGENTS.md, secretos, lint (ruff) y CI de Python (uv) en un solo job.
 
 inputs:
   token:
@@ -41,11 +43,22 @@ inputs:
     description: Buscar secretos con gitleaks en las líneas que añade la PR
     default: "true"
   python:
-    description: Marcas de conflicto siempre; con pyproject.toml, además lint y tests con uv
+    description: Marcas de conflicto siempre; con pyproject.toml, además instalar y tests con uv
     default: "true"
   python-version:
     description: Versión de Python para uv
     default: "3.12"
+  lint:
+    description: Permitir el paso de lint (ruff); con "false" no corre aunque el repo tenga configuración
+    default: "true"
+  lint-config:
+    description: |
+      Ruta de la configuración de ruff; el paso corre solo si esa ruta existe y se pasa a `ruff check --config`.
+      Vacío: se busca `ruff.toml`, `.ruff.toml` y un `[tool.ruff]` en `pyproject.toml`, en ese orden.
+    default: ""
+  lint-version:
+    description: Versión exacta de ruff; solo la usan los repos que no declaran la suya
+    default: "0.17.7"
 
 runs:
   using: composite
@@ -111,21 +124,49 @@ runs:
       shell: bash
       run: |
         if [ -f pyproject.toml ]; then echo "hay=true" >> "$GITHUB_OUTPUT"; else echo "hay=false" >> "$GITHUB_OUTPUT"; fi
+    # La puerta del lint es la configuración de ruff, no `pyproject.toml`: un repo sin ella no corre el paso
+    # y uno que la tenga fuera de la raíz la nombra con `lint-config` (mariomina/mario-nucleo, E08 AD-56 y C3).
+    - name: Detectar lint
+      id: lint
+      if: ${{ !cancelled() && inputs.lint == 'true' }}
+      shell: bash
+      env:
+        LINT_CONFIG: ${{ inputs.lint-config }}
+      run: |
+        config="$LINT_CONFIG"
+        if [ -n "$config" ]; then
+          if [ ! -f "$config" ]; then
+            echo "::warning::lint-config apunta a $config, que no existe: el paso Lint no corre"
+            config=""
+          fi
+        else
+          for c in ruff.toml .ruff.toml; do
+            if [ -f "$c" ]; then config="$c"; break; fi
+          done
+          if [ -z "$config" ] && [ -f pyproject.toml ] && grep -q '^\[tool\.ruff' pyproject.toml; then
+            config="pyproject.toml"
+          fi
+        fi
+        if [ -z "$config" ]; then echo "Sin configuración de ruff: el paso Lint no corre"; fi
+        echo "config=$config" >> "$GITHUB_OUTPUT"
     - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-      if: ${{ !cancelled() && steps.py.outputs.hay == 'true' }}
+      if: ${{ !cancelled() && (steps.py.outputs.hay == 'true' || steps.lint.outputs.config != '') }}
       with:
         python-version: ${{ inputs.python-version }}
+    # `uv tool run` corre ruff fuera del repo: no hace falta `uv sync` ni que el repo sea instalable.
+    - name: Lint
+      if: ${{ !cancelled() && steps.lint.outputs.config != '' }}
+      shell: bash
+      env:
+        LINT_CONFIG: ${{ steps.lint.outputs.config }}
+        LINT_VERSION: ${{ inputs.lint-version }}
+      run: uv tool run --from "ruff==$LINT_VERSION" ruff check --config "$LINT_CONFIG" .
     - name: Instalar
       id: instalar
       if: ${{ !cancelled() && steps.py.outputs.hay == 'true' }}
       shell: bash
       run: |
         if [ -f uv.lock ]; then uv sync --locked --all-extras --dev; else uv sync --all-extras --dev; fi
-    - name: Lint
-      if: ${{ !cancelled() && steps.instalar.outcome == 'success' }}
-      shell: bash
-      # Usa la versión de ruff del proyecto si la declara; si no, la fijada aquí
-      run: if [ -x .venv/bin/ruff ]; then uv run ruff check .; else uv run --with ruff==0.17.5 ruff check .; fi
     - name: Tests
       if: ${{ !cancelled() && steps.instalar.outcome == 'success' }}
       shell: bash
