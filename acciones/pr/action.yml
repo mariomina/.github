@@ -57,7 +57,9 @@ inputs:
       Vacío: se busca `ruff.toml`, `.ruff.toml` y un `[tool.ruff]` en `pyproject.toml`, en ese orden.
     default: ""
   lint-version:
-    description: Versión exacta de ruff; solo la usan los repos que no declaran la suya
+    description: |
+      Versión exacta de ruff que corre el paso Lint: siempre es esta, nunca la que declare el repo.
+      Un repo que use otra versión la pasa por aquí.
     default: "0.17.7"
 
 runs:

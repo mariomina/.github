@@ -21,7 +21,9 @@ on:
         type: string
         default: ""
       lint-version:
-        description: Versión exacta de ruff; solo la usan los repos que no declaran la suya
+        description: |
+          Versión exacta de ruff que corre el paso Lint: siempre es esta, nunca la que declare el repo.
+          Un repo que use otra versión la pasa por aquí.
         type: string
         default: "0.17.7"
 
@@ -46,7 +48,7 @@ jobs:
           if [ -f pyproject.toml ]; then echo "hay=true" >> "$GITHUB_OUTPUT"; else echo "hay=false" >> "$GITHUB_OUTPUT"; fi
       - name: Detectar lint
         id: lint
-        if: ${{ inputs.lint == 'true' }}
+        if: ${{ !cancelled() && inputs.lint == 'true' }}
         env:
           LINT_CONFIG: ${{ inputs.lint-config }}
         run: |
@@ -67,7 +69,7 @@ jobs:
           if [ -z "$config" ]; then echo "Sin configuración de ruff: el paso Lint no corre"; fi
           echo "config=$config" >> "$GITHUB_OUTPUT"
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-        if: ${{ steps.py.outputs.hay == 'true' || steps.lint.outputs.config != '' }}
+        if: ${{ !cancelled() && (steps.py.outputs.hay == 'true' || steps.lint.outputs.config != '') }}
         with:
           python-version: ${{ inputs.python-version }}
       # `uv tool run` corre ruff fuera del repo: no hace falta `uv sync` ni que el repo sea instalable.
@@ -78,11 +80,12 @@ jobs:
           LINT_VERSION: ${{ inputs.lint-version }}
         run: uv tool run --from "ruff==$LINT_VERSION" ruff check --config "$LINT_CONFIG" .
       - name: Instalar
+        id: instalar
         if: ${{ !cancelled() && steps.py.outputs.hay == 'true' }}
         run: |
           if [ -f uv.lock ]; then uv sync --locked --all-extras --dev; else uv sync --all-extras --dev; fi
       - name: Tests
-        if: ${{ !cancelled() && steps.py.outputs.hay == 'true' }}
+        if: ${{ !cancelled() && steps.instalar.outcome == 'success' }}
         run: |
           if [ ! -d tests ]; then echo "Sin carpeta tests/"; exit 0; fi
           # Usa la versión de pytest del proyecto si la declara; si no, la fijada aquí
