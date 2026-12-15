@@ -1,0 +1,96 @@
+"""Reglas resolubles de una PR (mario-nucleo E08-REQ-27): las `regla` que la PR añade al registro.
+
+Mira solo las filas que la PR añade a `.nucleo/correcciones.jsonl` (como `secretos.py` y `consistencia.py`):
+un registro con historia vieja no rompe cada PR. El juicio lo hace `automejora/registrar.py checks` del propio
+repo, que guarda la única definición de qué forma tiene una `regla` de tipo check (contrato C4 de mario-nucleo):
+aquí no se reimplementa.
+El paso no hace nada y sale con 0 cuando la PR no añade ninguna fila, cuando el repo no tiene
+`automejora/registrar.py`, o cuando ese `registrar.py` todavía no trae la orden `checks`.
+Falla con `::error file=<archivo>,line=<n>::<motivo>` y sale con 1.
+Uso en CI: GH_TOKEN=… GITHUB_REPOSITORY=dueño/repo python3 -I scripts/reglas.py <número de PR>
+Uso local: git diff origin/main...HEAD | python3 -I scripts/reglas.py --diff [archivo ...]   (raíz = cwd)
+Solo biblioteca estándar.
+"""
+import importlib.util
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+AQUI = Path(__file__).resolve().parent
+REGISTRO = ".nucleo/correcciones.jsonl"
+REGISTRAR = "automejora/registrar.py"
+ORDEN = "checks"
+RE_FALLO = re.compile(r"^(?P<archivo>[^\s:]+):(?P<linea>\d+): (?P<motivo>.+)$")
+
+
+def hermano(nombre):
+    """Un script hermano por ruta: con `python3 -I` su carpeta no está en sys.path."""
+    spec = importlib.util.spec_from_file_location(nombre, AQUI / f"{nombre}.py")
+    modulo = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(modulo)
+    return modulo
+
+
+def filas_añadidas(archivos):
+    """Los números de línea que la PR añade al registro, en orden."""
+    return sorted(archivos.get(REGISTRO, {}))
+
+
+def soporta_checks(raiz, ejecutar=subprocess.run):
+    """Si el `registrar.py` del checkout trae la orden `checks`.
+
+    Un repo sin registrar.py, o con uno anterior a esta historia, no tiene nada que juzgar: el paso calla.
+    """
+    registrar = raiz / REGISTRAR
+    if not registrar.is_file():
+        return False, f"Reglas: el repo no tiene {REGISTRAR}"
+    hecho = ejecutar([sys.executable, "-I", str(registrar), "--help"], capture_output=True, text=True, cwd=raiz)
+    if hecho.returncode != 0 or ORDEN not in hecho.stdout:
+        return False, f"Reglas: el {REGISTRAR} del repo no trae la orden `{ORDEN}`"
+    return True, ""
+
+
+def juzgar(raiz, filas, ejecutar=subprocess.run):
+    """`(salida, texto)` de `registrar.py checks` sobre esas filas."""
+    orden = [sys.executable, "-I", str(raiz / REGISTRAR), ORDEN, "--lineas", ",".join(str(n) for n in filas)]
+    hecho = ejecutar(orden, capture_output=True, text=True, cwd=raiz)
+    return hecho.returncode, (hecho.stdout or "") + (hecho.stderr or "")
+
+
+def anotar(texto):
+    """El `archivo:línea: motivo` de registrar.py, como anotación de GitHub."""
+    for linea in texto.splitlines():
+        if m := RE_FALLO.match(linea):
+            print(f"::error file={m['archivo']},line={m['linea']}::Reglas: {m['motivo']}")
+        elif linea.strip():
+            print(linea)
+
+
+def main(argv, raiz=None, ejecutar=subprocess.run):
+    raiz = Path(".").resolve() if raiz is None else raiz
+    if argv[1:2] == ["--diff"]:
+        consistencia = hermano("consistencia")
+        fuentes = argv[2:] or ["-"]
+        texto = "\n".join(sys.stdin.read() if f == "-" else Path(f).read_text(encoding="utf-8") for f in fuentes)
+        archivos = consistencia.archivos_de_diff(texto)
+    elif len(argv) == 2 and argv[1].isdigit():
+        secretos = hermano("secretos")
+        archivos, _ = secretos.añadidas(secretos.archivos_de_la_pr(argv[1]))
+    else:
+        sys.exit(__doc__)
+    filas = filas_añadidas(archivos)
+    if not filas:
+        print(f"Reglas: la PR no añade filas a {REGISTRO}")
+        return 0
+    hay, motivo = soporta_checks(raiz, ejecutar)
+    if not hay:
+        print(motivo)
+        return 0
+    salida, texto = juzgar(raiz, filas, ejecutar)
+    anotar(texto)
+    return 1 if salida else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
