@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.21.2](https://github.com/mariomina/.github/compare/v1.21.1...v1.21.2) (2026-12-15)
+
+
+### Documentación
+
+* **agents:** el repo lista sus rutas protegidas y cita REGLAS-GLOBALES.md ([#103](https://github.com/mariomina/.github/issues/103)) ([844a3e4](https://github.com/mariomina/.github/commit/844a3e49a9037b838ca3858bbfd27ff1749fd1db))
+
 ## [1.21.1](https://github.com/mariomina/.github/compare/v1.21.0...v1.21.1) (2026-12-11)
 
 
