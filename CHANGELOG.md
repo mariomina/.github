@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.21.3](https://github.com/mariomina/.github/compare/v1.21.2...v1.21.3) (2026-12-15)
+
+
+### Correcciones
+
+* **consistencia:** la lista de nombres viejos suma las rutas que retiró la estructura de mario-nucleo ([#104](https://github.com/mariomina/.github/issues/104)) ([c88296d](https://github.com/mariomina/.github/commit/c88296d83abe03300e42a9dc0e74927e24f51d76))
+
 ## [1.21.2](https://github.com/mariomina/.github/compare/v1.21.1...v1.21.2) (2026-12-15)
 
 
