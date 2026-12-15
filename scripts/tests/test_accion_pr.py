@@ -109,9 +109,10 @@ def anuncio(ruta, marca):
     return "\n".join(lineas[i:fin])
 
 
-# Un action.yml con las formas de paso que no empiezan por `- name:` ni `- uses:`, y con lo que puede
-# engañar a quien cuente elementos: un `- ` dentro de un bloque `run: |`, un comentario con forma de paso,
-# comillas en el nombre, un comentario de versión detrás del `uses:` y otra clave de `runs:` tras los pasos.
+# Un action.yml con las formas de paso que no empiezan por `- name:` ni `- uses:`, el guion solo en su
+# línea incluido, y con lo que puede engañar a quien cuente elementos: un `- ` dentro de un bloque `run: |`,
+# un comentario con forma de paso, comillas en el nombre, un comentario de versión detrás del `uses:` y otra
+# clave de `runs:` tras los pasos.
 ACCIÓN_RARA = """\
 name: ejemplo
 description: para el test de `pasos()`
@@ -135,6 +136,9 @@ runs:
     - id: py
       name: 'Entre comillas simples'
       shell: bash
+    -
+      name: El guion va solo en su línea
+      shell: bash
     - uses: actions/checkout@3d3c42e # v7.0.1
     - env:
         X: "1"
@@ -148,6 +152,7 @@ ESPERADOS = [
     "El nombre llega en la segunda línea",
     "Entre comillas dobles",
     "Entre comillas simples",
+    "El guion va solo en su línea",
     "actions/checkout@3d3c42e",
     "env:",
 ]
@@ -190,7 +195,7 @@ class ElMismoRecuentoQuePyYAML(unittest.TestCase):
         suyos = self.de_pyyaml(ACCIÓN_RARA)
         self.assertEqual(len(pasos(ACCIÓN_RARA)), len(suyos))
         # Los 2 pasos sin `name` ni `uses` salen con su primera línea aquí y vacíos en PyYAML.
-        self.assertEqual([p for p in pasos(ACCIÓN_RARA) if p in ESPERADOS[:1] + ESPERADOS[2:6]],
+        self.assertEqual([p for p in pasos(ACCIÓN_RARA) if p in ESPERADOS[:1] + ESPERADOS[2:7]],
                          [p for p in suyos if p])
 
 
