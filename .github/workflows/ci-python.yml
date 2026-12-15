@@ -42,8 +42,11 @@ jobs:
           git grep -nE '^(<<<<<<<|>>>>>>>) ' -- . ':!*.lock' || rc=$?
           if [ "$rc" -eq 0 ]; then echo "::error::Quedan marcas de conflicto"; exit 1; fi
           if [ "$rc" -gt 1 ]; then echo "::error::git grep falló ($rc)"; exit "$rc"; fi
+      # Sin la entrada `python`: este workflow entero es el CI de Python. `!cancelled()` para que una marca de
+      # conflicto no deje mudos a `Instalar` y `Tests`, igual que en la acción.
       - name: Detectar Python
         id: py
+        if: ${{ !cancelled() }}
         run: |
           if [ -f pyproject.toml ]; then echo "hay=true" >> "$GITHUB_OUTPUT"; else echo "hay=false" >> "$GITHUB_OUTPUT"; fi
       - name: Detectar lint

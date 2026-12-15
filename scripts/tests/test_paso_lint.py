@@ -1,8 +1,16 @@
 """El paso `Lint` de `acciones/pr` y de `ci-python.yml`: su puerta es la configuración de ruff.
 
-La prueba ejecuta el mismo `run:` que corre en el CI, extraído del archivo, sobre carpetas de prueba:
-así la puerta se comprueba de verdad y no por lectura. Sin red y sin PyYAML (biblioteca estándar).
-Contrato: mariomina/mario-nucleo, E08 (AD-54, AD-56, contrato C3).
+Dos clases de prueba, no una por defecto conocido:
+
+1. `PasosDelContrato` y `EntradasDelContrato` comparan **enteros** los 6 pasos que esta PR fija y **todas**
+   las entradas con su valor por defecto, en los dos archivos, contra la tabla escrita aquí abajo. Enteros
+   quiere decir todas sus claves y ninguna más: así un `continue-on-error: true`, un `id:` perdido o un `env:`
+   mal conectado fallan sin que nadie tenga que acordarse de escribirles una prueba. Lo que el gemelo hace
+   distinto a propósito está en `DIFERENCIAS`, con su motivo; cualquier otra diferencia es un fallo.
+2. `PuertaDelLint` y `OrdenDeDescubrimiento` ejecutan el `run:` de verdad, el mismo que corre en el CI,
+   sobre carpetas de prueba: la puerta se comprueba corriéndola, no leyéndola.
+
+Sin red y sin PyYAML (biblioteca estándar). Contrato: mariomina/mario-nucleo, E08 (AD-54, AD-56, contrato C3).
 """
 import os
 import subprocess
@@ -15,64 +23,232 @@ ACCION = RAIZ / "acciones" / "pr" / "action.yml"
 GEMELO = RAIZ / ".github" / "workflows" / "ci-python.yml"
 ARCHIVOS = {"acción": ACCION, "gemelo": GEMELO}
 VERSION_RUFF = "0.17.7"
+
+DETECTAR_PYTHON = (
+    'if [ -f pyproject.toml ]; then echo "hay=true" >> "$GITHUB_OUTPUT";'
+    ' else echo "hay=false" >> "$GITHUB_OUTPUT"; fi\n'
+)
+DETECTAR_LINT = r"""config="$LINT_CONFIG"
+if [ -n "$config" ]; then
+  if [ ! -f "$config" ]; then
+    echo "::warning::lint-config apunta a $config, que no existe: el paso Lint no corre"
+    config=""
+  fi
+else
+  for c in ruff.toml .ruff.toml; do
+    if [ -f "$c" ]; then config="$c"; break; fi
+  done
+  if [ -z "$config" ] && [ -f pyproject.toml ] && grep -q '^\[tool\.ruff' pyproject.toml; then
+    config="pyproject.toml"
+  fi
+fi
+if [ -z "$config" ]; then echo "Sin configuración de ruff: el paso Lint no corre"; fi
+echo "config=$config" >> "$GITHUB_OUTPUT"
+"""
 ORDEN_LINT = 'uv tool run --from "ruff==$LINT_VERSION" ruff check --config "$LINT_CONFIG" .\n'
-# Condición de cada paso de Python: la acción y el gemelo llevan estas mismas, palabra por palabra.
-CONDICIONES = {
-    "- name: Detectar lint": "${{ !cancelled() && inputs.lint == 'true' }}",
-    "- uses: astral-sh/setup-uv": (
-        "${{ !cancelled() && (steps.py.outputs.hay == 'true' || steps.lint.outputs.config != '') }}"
-    ),
-    "- name: Lint": "${{ !cancelled() && steps.lint.outputs.config != '' }}",
-    "- name: Instalar": "${{ !cancelled() && steps.py.outputs.hay == 'true' }}",
-    "- name: Tests": "${{ !cancelled() && steps.instalar.outcome == 'success' }}",
+INSTALAR = (
+    "if [ -f uv.lock ]; then uv sync --locked --all-extras --dev;"
+    " else uv sync --all-extras --dev; fi\n"
+)
+TESTS = """if [ ! -d tests ]; then echo "Sin carpeta tests/"; exit 0; fi
+# Usa la versión de pytest del proyecto si la declara; si no, la fijada aquí
+rc=0; if [ -x .venv/bin/pytest ]; then uv run pytest -q || rc=$?; else uv run --with pytest==9.2.0 pytest -q || rc=$?; fi
+# 5 = no se recogió ningún test (repo recién creado)
+if [ "$rc" -eq 5 ]; then echo "Sin tests todavía"; exit 0; fi
+exit "$rc"
+"""
+
+# Los 6 pasos que esta PR fija, enteros y en este orden. Cada paso es todas sus claves y ninguna más.
+PASOS = {
+    "Detectar Python": {
+        "name": "Detectar Python",
+        "id": "py",
+        "if": "${{ !cancelled() && inputs.python == 'true' }}",
+        "shell": "bash",
+        "run": DETECTAR_PYTHON,
+    },
+    "Detectar lint": {
+        "name": "Detectar lint",
+        "id": "lint",
+        "if": "${{ !cancelled() && inputs.lint == 'true' }}",
+        "shell": "bash",
+        "env": {"LINT_CONFIG": "${{ inputs.lint-config }}"},
+        "run": DETECTAR_LINT,
+    },
+    # Va después de `Detectar lint` a propósito: lee su salida para decidir si hace falta `uv`.
+    "astral-sh/setup-uv": {
+        "uses": "astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3",
+        "if": "${{ !cancelled() && (steps.py.outputs.hay == 'true' || steps.lint.outputs.config != '') }}",
+        "with": {"python-version": "${{ inputs.python-version }}"},
+    },
+    "Lint": {
+        "name": "Lint",
+        "if": "${{ !cancelled() && steps.lint.outputs.config != '' }}",
+        "shell": "bash",
+        "env": {
+            "LINT_CONFIG": "${{ steps.lint.outputs.config }}",
+            "LINT_VERSION": "${{ inputs.lint-version }}",
+        },
+        "run": ORDEN_LINT,
+    },
+    "Instalar": {
+        "name": "Instalar",
+        "id": "instalar",
+        "if": "${{ !cancelled() && steps.py.outputs.hay == 'true' }}",
+        "shell": "bash",
+        "run": INSTALAR,
+    },
+    "Tests": {
+        "name": "Tests",
+        "if": "${{ !cancelled() && steps.instalar.outcome == 'success' }}",
+        "shell": "bash",
+        "run": TESTS,
+    },
 }
 
+# Lo único que el gemelo hace distinto, cada cosa con su motivo. `None` = esa clave no existe en el gemelo.
+# Fuera de esta lista, los dos archivos son iguales paso a paso: lo demás que difiera es un fallo.
+# Solo una acción compuesta obliga a declarar `shell:` en cada paso; un paso de workflow usa el shell por
+# defecto del runner, que en ubuntu-latest es bash:
+# https://docs.github.com/en/actions/reference/workflows-and-actions/metadata-syntax#runsstepsshell
+SIN_SHELL = {(nombre, "shell"): None for nombre in PASOS if "shell" in PASOS[nombre]}
+DIFERENCIAS = {
+    "gemelo": {
+        # El gemelo no tiene la entrada `python`: el workflow entero es el CI de Python, así que no hay
+        # interruptor que mirar y la condición se queda en `!cancelled()`.
+        ("Detectar Python", "if"): "${{ !cancelled() }}",
+        **SIN_SHELL,
+    },
+}
 
-def bloque(texto, ancla):
-    """Las líneas del paso que empieza por `ancla` (`- name: X` o `- uses: X`), hasta el paso siguiente."""
-    lineas = texto.splitlines()
-    inicio = next(
-        (i for i, linea in enumerate(lineas) if linea.strip().startswith(ancla)),
-        None,
-    )
-    if inicio is None:
-        raise AssertionError(f"no hay ningún paso que empiece por {ancla!r}")
-    for i in range(inicio + 1, len(lineas)):
-        if lineas[i].strip().startswith(("- name:", "- uses:")):
-            return lineas[inicio:i]
-    return lineas[inicio:]
+# Todas las entradas de la acción con su valor por defecto, tal como están escritas.
+ENTRADAS = {
+    "token": "${{ github.token }}",
+    "titulo": '"true"',
+    "contrato": '"true"',
+    "contrato-exentos": '"dependabot[bot]"',
+    "contrato-ramas-exentas": '"release-please--branches--"',
+    "consistencia": '"true"',
+    "agents-md": '"true"',
+    "secretos": '"true"',
+    "reglas": '"true"',
+    "python": '"true"',
+    "python-version": '"3.12"',
+    "lint": '"true"',
+    "lint-config": '""',
+    "lint-version": f'"{VERSION_RUFF}"',
+}
+# El gemelo solo declara las entradas de los pasos que copia: título, contrato, consistencia, AGENTS.md y
+# secretos no son suyos, y `python` tampoco (todo el workflow es el CI de Python).
+ENTRADAS_DEL_GEMELO = ("python-version", "lint", "lint-config", "lint-version")
 
 
-def clave(texto, ancla, nombre):
-    """El valor de `nombre:` en ese paso; cadena vacía si el paso no lleva esa clave."""
-    for linea in bloque(texto, ancla)[1:]:
-        quitada = linea.strip()
-        if quitada.startswith(f"{nombre}:"):
-            return quitada[len(nombre) + 1 :].strip()
-    return ""
+def sangria_de(linea):
+    return len(linea) - len(linea.lstrip())
 
 
-def paso(texto, nombre):
-    """El `run:` del paso que se llama `nombre`, sin la sangría del archivo."""
-    lineas = bloque(texto, f"- name: {nombre}")
-    for i, linea in enumerate(lineas):
-        quitada = linea.strip()
-        if quitada == "run: |":
-            sangria = len(lineas[i + 1]) - len(lineas[i + 1].lstrip())
-            cuerpo = []
-            for siguiente in lineas[i + 1 :]:
-                if siguiente.strip() and len(siguiente) - len(siguiente.lstrip()) < sangria:
-                    break
-                cuerpo.append(siguiente[sangria:])
-            return "\n".join(cuerpo).rstrip() + "\n"
-        if quitada.startswith("run: "):
-            return quitada[len("run: ") :] + "\n"
-    raise AssertionError(f"el paso {nombre!r} no tiene `run:`")
+def utiles(lineas):
+    """Las líneas con contenido que no son un comentario a la sangría del bloque."""
+    con_texto = [l for l in lineas if l.strip()]
+    if not con_texto:
+        return []
+    minima = min(sangria_de(l) for l in con_texto)
+    return [l for l in con_texto if sangria_de(l) > minima or not l.strip().startswith("#")]
+
+
+def texto_del_bloque(lineas):
+    """El cuerpo de un `clave: |`, sin la sangría del archivo y con un salto de línea al final."""
+    minima = min(sangria_de(l) for l in lineas if l.strip())
+    return "\n".join(l[minima:] if l.strip() else "" for l in lineas).rstrip() + "\n"
+
+
+def mapa(lineas):
+    """Un bloque `clave: valor` como diccionario, con los bloques anidados dentro."""
+    con_texto = [l for l in lineas if l.strip()]
+    if not con_texto:
+        return {}
+    sangria = min(sangria_de(l) for l in con_texto)
+    leido = {}
+    i = 0
+    while i < len(lineas):
+        linea = lineas[i]
+        if not linea.strip() or sangria_de(linea) > sangria or linea.strip().startswith("#"):
+            i += 1
+            continue
+        nombre, _, valor = linea.strip().partition(":")
+        valor = valor.strip()
+        j = i + 1
+        while j < len(lineas) and (not lineas[j].strip() or sangria_de(lineas[j]) > sangria):
+            j += 1
+        cuerpo = lineas[i + 1 : j]
+        primera = next(iter(utiles(cuerpo)), "")
+        if valor == "|":
+            leido[nombre] = texto_del_bloque(cuerpo)
+        elif valor:
+            leido[nombre] = valor
+        elif primera.strip().startswith("- "):
+            leido[nombre] = lista(cuerpo)
+        else:
+            leido[nombre] = mapa(cuerpo)
+        i = j
+    return leido
+
+
+def lista(lineas):
+    """Los elementos de una lista de mapas (los pasos), en orden."""
+    sangria = min(sangria_de(l) for l in utiles(lineas))
+    elementos, actual = [], None
+    for linea in lineas:
+        if linea.strip().startswith("- ") and sangria_de(linea) == sangria:
+            actual = [" " * (sangria + 2) + linea.strip()[2:]]
+            elementos.append(actual)
+        elif actual is None or (linea.strip() and sangria_de(linea) <= sangria):
+            continue  # comentarios entre elementos o antes del primero
+        else:
+            actual.append(linea)
+    return [mapa(e) for e in elementos]
+
+
+def documento(archivo):
+    return mapa(archivo.read_text(encoding="utf-8").splitlines())
+
+
+def pasos(archivo):
+    """Los pasos del archivo, `{nombre: {clave: valor}}`, en el orden en que corren."""
+    doc = documento(archivo)
+    crudos = doc["runs"]["steps"] if "runs" in doc else doc["jobs"]["ci"]["steps"]
+    leidos = {}
+    for crudo in crudos:
+        nombre = crudo.get("name") or crudo["uses"].split("@", 1)[0]
+        if "run" in crudo and not crudo["run"].endswith("\n"):
+            crudo["run"] += "\n"  # un `run:` de una línea cuenta igual que uno de bloque
+        leidos[nombre] = crudo
+    return leidos
+
+
+def entradas(archivo):
+    """Las entradas del archivo con su valor por defecto; cadena vacía si no declara ninguno."""
+    doc = documento(archivo)
+    crudas = doc["inputs"] if "inputs" in doc else doc["on"]["workflow_call"]["inputs"]
+    return {nombre: cuerpo.get("default", "") for nombre, cuerpo in crudas.items()}
+
+
+def esperado(etiqueta, nombre):
+    """El paso `nombre` tal como tiene que estar escrito en ese archivo, diferencias legítimas incluidas."""
+    paso = dict(PASOS[nombre])
+    for (de_paso, clave), valor in DIFERENCIAS.get(etiqueta, {}).items():
+        if de_paso != nombre:
+            continue
+        if valor is None:
+            paso.pop(clave, None)
+        else:
+            paso[clave] = valor
+    return paso
 
 
 def detectar(carpeta, lint_config="", archivo=ACCION):
     """Corre el paso `Detectar lint` de `archivo` sobre `carpeta` y devuelve (config, salida)."""
-    guion = paso(archivo.read_text(encoding="utf-8"), "Detectar lint")
+    guion = pasos(archivo)["Detectar lint"]["run"]
     salida_github = Path(carpeta) / "github_output"
     salida_github.write_text("", encoding="utf-8")
     entorno = dict(os.environ, LINT_CONFIG=lint_config, GITHUB_OUTPUT=str(salida_github))
@@ -90,6 +266,35 @@ def detectar(carpeta, lint_config="", archivo=ACCION):
         if linea.startswith("config="):
             config = linea[len("config=") :]
     return config, hecho.stdout
+
+
+class PasosDelContrato(unittest.TestCase):
+    """Los 6 pasos, enteros, en los dos archivos (E08-REQ-04)."""
+
+    def test_cada_paso_es_exactamente_el_del_contrato(self):
+        for etiqueta, archivo in ARCHIVOS.items():
+            leidos = pasos(archivo)
+            for nombre in PASOS:
+                with self.subTest(etiqueta, paso=nombre):
+                    self.assertIn(nombre, leidos, f"{archivo.name} no tiene el paso {nombre!r}")
+                    self.assertEqual(leidos[nombre], esperado(etiqueta, nombre))
+
+    def test_los_pasos_corren_en_este_orden(self):
+        # `Lint` lee la salida de `Detectar lint` y `Tests` la de `Instalar`: un paso adelantado las lee vacías.
+        for etiqueta, archivo in ARCHIVOS.items():
+            with self.subTest(etiqueta):
+                leidos = [n for n in pasos(archivo) if n in PASOS]
+                self.assertEqual(leidos, list(PASOS))
+
+
+class EntradasDelContrato(unittest.TestCase):
+    """Las entradas y sus valores por defecto, en los dos archivos."""
+
+    def test_la_accion_declara_estas_entradas_con_estos_valores_por_defecto(self):
+        self.assertEqual(entradas(ACCION), ENTRADAS)
+
+    def test_el_gemelo_declara_las_entradas_de_los_pasos_que_copia(self):
+        self.assertEqual(entradas(GEMELO), {n: ENTRADAS[n] for n in ENTRADAS_DEL_GEMELO})
 
 
 class PuertaDelLint(unittest.TestCase):
@@ -140,7 +345,7 @@ class PuertaDelLint(unittest.TestCase):
 class OrdenDeDescubrimiento(unittest.TestCase):
     """Con varias configuraciones a la vez gana `ruff.toml`, luego `.ruff.toml` y al final `pyproject.toml`.
 
-    Se comprueba en los dos archivos: el orden es parte del contrato, no un detalle de la acción.
+    Se corre de verdad en los dos archivos: el orden es parte del contrato, no un detalle de la acción.
     """
 
     def setUp(self):
@@ -151,10 +356,10 @@ class OrdenDeDescubrimiento(unittest.TestCase):
             contenido = "[tool.ruff.lint]\n" if nombre == "pyproject.toml" else ""
             (self.carpeta / nombre).write_text(contenido, encoding="utf-8")
 
-    def comprobar(self, esperado):
+    def comprobar(self, esperada):
         for etiqueta, archivo in ARCHIVOS.items():
             with self.subTest(etiqueta):
-                self.assertEqual(detectar(self.carpeta, archivo=archivo)[0], esperado)
+                self.assertEqual(detectar(self.carpeta, archivo=archivo)[0], esperada)
 
     def test_ruff_toml_gana_al_oculto(self):
         self.escribir("ruff.toml", ".ruff.toml")
@@ -171,71 +376,6 @@ class OrdenDeDescubrimiento(unittest.TestCase):
     def test_con_las_tres_gana_ruff_toml(self):
         self.escribir("ruff.toml", ".ruff.toml", "pyproject.toml")
         self.comprobar("ruff.toml")
-
-
-class OrdenDelLint(unittest.TestCase):
-    """Cómo corre ruff: versión exacta, sin instalar el repo y sin esconder sus avisos."""
-
-    def test_la_orden_de_ruff_es_exactamente_la_fijada(self):
-        # Exacta, no `assertIn`: un `|| true` o un `--exit-zero` al final dejan el lint en verde siempre.
-        for etiqueta, archivo in ARCHIVOS.items():
-            with self.subTest(etiqueta):
-                self.assertEqual(paso(archivo.read_text(encoding="utf-8"), "Lint"), ORDEN_LINT)
-
-    def test_la_version_por_defecto_de_ruff_es_la_fijada(self):
-        texto = ACCION.read_text(encoding="utf-8")
-        entrada = texto.split("  lint-version:\n", 1)[1].split("\n\n", 1)[0]
-        self.assertIn(f'default: "{VERSION_RUFF}"', entrada)
-
-
-class CondicionesDeLosPasos(unittest.TestCase):
-    """El `if:` de cada paso de Python, palabra por palabra, en la acción y en el gemelo.
-
-    Decide si el lint corre, si corre aunque falle un paso anterior y si los tests dependen de que
-    `uv sync` saliera bien: un `if:` relajado deja pasos mudos y el CI en verde sin comprobar nada.
-    """
-
-    def test_cada_paso_lleva_la_condicion_fijada(self):
-        for etiqueta, archivo in ARCHIVOS.items():
-            texto = archivo.read_text(encoding="utf-8")
-            for ancla, esperada in CONDICIONES.items():
-                with self.subTest(etiqueta, paso=ancla):
-                    self.assertEqual(clave(texto, ancla, "if"), esperada)
-
-    def test_el_paso_instalar_se_identifica_para_que_tests_dependa_de_el(self):
-        for etiqueta, archivo in ARCHIVOS.items():
-            with self.subTest(etiqueta):
-                texto = archivo.read_text(encoding="utf-8")
-                self.assertEqual(clave(texto, "- name: Instalar", "id"), "instalar")
-
-
-class GemeloAlDia(unittest.TestCase):
-    """`ci-python.yml` ofrece las mismas entradas y se comporta igual que la acción (E08-REQ-04)."""
-
-    def test_el_gemelo_trae_las_mismas_entradas(self):
-        gemelo = GEMELO.read_text(encoding="utf-8")
-        for entrada in ("lint:", "lint-config:", "lint-version:"):
-            self.assertIn(f"      {entrada}", gemelo)
-        self.assertIn(f'default: "{VERSION_RUFF}"', gemelo)
-
-    def test_el_gemelo_detecta_la_configuracion_igual(self):
-        self.assertEqual(
-            paso(GEMELO.read_text(encoding="utf-8"), "Detectar lint"),
-            paso(ACCION.read_text(encoding="utf-8"), "Detectar lint"),
-        )
-
-    def test_el_gemelo_corre_la_misma_orden(self):
-        self.assertEqual(
-            paso(GEMELO.read_text(encoding="utf-8"), "Lint"),
-            paso(ACCION.read_text(encoding="utf-8"), "Lint"),
-        )
-
-    def test_el_gemelo_condiciona_los_pasos_igual(self):
-        gemelo = GEMELO.read_text(encoding="utf-8")
-        accion = ACCION.read_text(encoding="utf-8")
-        for ancla in CONDICIONES:
-            with self.subTest(ancla):
-                self.assertEqual(clave(gemelo, ancla, "if"), clave(accion, ancla, "if"))
 
 
 if __name__ == "__main__":
