@@ -28,7 +28,7 @@ ORDEN = "checks"
 # Lo único que pasa al hijo. `python3 -I` ya ignora las `PYTHON*`, así que quedan dos, y cada prueba de
 # `SoloLoQueNecesita` mide por qué está:
 #   `PATH`:  `registrar.py` llama a `git` por el nombre, y el `PATH` que recibe decide qué `git` corre. Sin
-#            él la búsqueda se queda en el `/bin:/usr/bin` de `execvp`, que no tiene por qué traerlo.
+#            él la búsqueda la hace Python con `os.defpath` (`/bin:/usr/bin`), que no tiene por qué traerlo.
 #   `HOME`:  `registrar.py` resuelve `Path.home()` al importarse, y git lee de ahí la configuración global
 #            que haya puesto el job. No la de `actions/checkout`, que escribe su `safe.directory` en un HOME
 #            temporal y lo borra al acabar su paso.
