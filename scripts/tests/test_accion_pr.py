@@ -62,9 +62,10 @@ def pasos(texto):
     """Los pasos de `runs.steps`, en orden: su `name`, su `uses` si no lleva nombre, o su primera línea.
 
     Cuenta los elementos de la lista, no las formas de paso que alguien previó: el que empieza por `run:`,
-    `shell:`, `if:` o `id:` es un paso igual, y `name` y `uses` se buscan en cualquiera de sus líneas. El
-    que no trae ninguno de los dos sale por su primera línea, que no está en ninguna de las listas de este
-    archivo: así un paso nuevo nunca pasa sin que alguien decida dónde va.
+    `shell:`, `if:` o `id:` es un paso igual, el que deja el guion solo en su línea también, y `name` y
+    `uses` se buscan en cualquiera de sus líneas. El que no trae ninguno de los dos sale por su primera
+    línea, que no está en ninguna de las listas de este archivo: así un paso nuevo nunca pasa sin que
+    alguien decida dónde va.
     """
     en_runs, sangria_steps, sangria_lista, bloque = False, None, None, None
     elementos = []
@@ -85,11 +86,11 @@ def pasos(texto):
             continue
         if sangria <= sangria_steps:
             break
-        if desnuda.startswith("- "):
+        if desnuda == "-" or desnuda.startswith("- "):
             sangria_lista = sangria if sangria_lista is None else sangria_lista
             if sangria == sangria_lista:
-                elementos.append({"primera": desnuda[2:], "claves": {}})
-                desnuda, sangria = desnuda[2:], sangria + 2
+                desnuda, sangria = desnuda.removeprefix("- "), sangria + 2
+                elementos.append({"primera": desnuda, "claves": {}})
         if not elementos or sangria_lista is None or sangria != sangria_lista + 2:
             continue
         if m := RE_CLAVE.fullmatch(desnuda):
