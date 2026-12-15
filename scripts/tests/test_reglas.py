@@ -1,5 +1,7 @@
 """El paso de reglas juzga solo las filas que la PR añade al registro, y calla donde no hay registrar.py."""
 import io
+import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -33,6 +35,87 @@ sys.exit(1 if malas else 0)
 VIEJO = "import sys\nsys.exit(0)\n"  # un registrar.py anterior a la historia: sin la orden `checks`
 # Un registrar.py del repo que no arranca: no es lo mismo que «no trae la orden», y el paso no puede callar.
 ROTO = 'import sys\nprint("SyntaxError de mentira", file=sys.stderr)\nsys.exit(2)\n'
+# Un registrar.py sin la orden `checks` que usa esa palabra en su descripción: buscarla en toda la ayuda lo
+# daría por compatible y el paso saldría con 1 (`invalid choice: 'checks'`) en vez de callar.
+HOMÓNIMO = '''\
+import argparse
+p = argparse.ArgumentParser(description="registro de correcciones; los checks se resuelven a mano")
+s = p.add_subparsers(dest="orden", required=True)
+s.add_parser("anotar")
+p.parse_args()
+'''
+# Un registrar.py que apunta en un archivo lo que ve, uno por orden recibida (`--help` y `checks`): el
+# entorno entero, qué `git` le sale al llamarlo por el nombre y qué casa resuelve `Path.home()`, que es lo
+# que el `registrar.py` de verdad hace para juzgar una fila.
+ESPÍA = '''\
+import argparse, json, os, subprocess, sys
+from pathlib import Path
+def corre(*orden):
+    try:
+        return subprocess.run(orden, capture_output=True, text=True).stdout.strip()
+    except OSError as error:
+        return f"no se pudo: {error}"
+visto = {"entorno": dict(os.environ), "git": corre("git", "--version"),
+         "usuario": corre("git", "config", "--get", "user.name"), "casa": str(Path.home())}
+Path(f"visto-{sys.argv[1].strip('-')}.txt").write_text(json.dumps(visto), encoding="utf-8")
+p = argparse.ArgumentParser()
+s = p.add_subparsers(dest="orden", required=True)
+c = s.add_parser("checks")
+c.add_argument("--lineas")
+p.parse_args()
+'''
+# Un registrar.py que rechaza la fila con un motivo acentuado, como los motivos de verdad.
+MOTIVO = "la `regla` apunta a una línea que no está: revísala y añádela"
+ACENTUADO = f'''\
+import argparse, sys
+p = argparse.ArgumentParser()
+s = p.add_subparsers(dest="orden", required=True)
+c = s.add_parser("checks")
+c.add_argument("--lineas")
+a = p.parse_args()
+print(f".nucleo/correcciones.jsonl:{{a.lineas}}: {MOTIVO}", file=sys.stderr)
+sys.exit(1)
+'''
+# Lo que el paso `Reglas resolubles` puede tener en su entorno: lo que le pasa `acciones/pr`, lo que exporta
+# el job que la llama y lo que pone el runner sin que nadie lo declare. Los cuatro últimos no llevan ningún
+# trozo de nombre que delate una credencial, y `MI_CAJA_FUERTE` no es de ninguna familia conocida: con una
+# lista de lo que pasa da igual cómo se llamen.
+CREDENCIALES_DEL_PASO = {
+    "GH_TOKEN": "no-debe-verse-1",
+    "GH_TOKEN_ESCALA_AGENCIA": "no-debe-verse-2",
+    "GITHUB_TOKEN": "no-debe-verse-3",
+    "ACTIONS_RUNTIME_TOKEN": "no-debe-verse-4",
+    "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "no-debe-verse-5",
+    "APP_PRIVATE_KEY": "no-debe-verse-6",
+    "SSH_AUTH_SOCK": "no-debe-verse-7",
+    "GH_PAT": "no-debe-verse-8",
+    "DB_PASS": "no-debe-verse-9",
+    "SSH_PASSPHRASE": "no-debe-verse-10",
+    "DATABASE_URL": "no-debe-verse-11",
+    "MI_CAJA_FUERTE": "no-debe-verse-12",
+}
+# La ayuda real de `automejora/registrar.py` de mario-nucleo en la rama `e08-s3-regla`
+# (mariomina/mario-nucleo#572), que es quien produce el formato que lee el paso.
+AYUDA_DEL_NÚCLEO = '''\
+usage: registrar.py [-h] {anotar,regla,checks,clases,repartir} ...
+
+Registro de correcciones de Mario, un archivo por repo: `<raíz
+git>/.nucleo/correcciones.jsonl`.
+
+positional arguments:
+  {anotar,regla,checks,clases,repartir}
+    anotar              añade una fila al registro del repo actual
+    regla               pone la regla de la fila n
+    checks              resuelve las `regla` de tipo check; sale con 1 si una
+                        no resuelve
+    clases              filas por clase; sale con 1 si una clase repetida no
+                        tiene regla
+    repartir            copia las filas de un repo del archivo global a su
+                        copia
+
+options:
+  -h, --help            show this help message and exit
+'''
 
 
 def diff(archivo, primera, *lineas):
@@ -87,6 +170,83 @@ class SinNadaQueJuzgar(Base):
         codigo, salida = self.correr(diff(reglas.REGISTRO, 7, '{"n": 7}'))
         self.assertEqual(codigo, 0)
         self.assertIn("`checks`", salida)
+
+    def test_un_registrar_py_que_solo_nombra_checks_en_su_descripcion_pasa(self):
+        """La orden se busca en la lista de órdenes de argparse, no en toda la ayuda."""
+        self.registrar(HOMÓNIMO)
+        codigo, salida = self.correr(diff(reglas.REGISTRO, 7, '{"n": 7}'))
+        self.assertEqual(codigo, 0)
+        self.assertIn("no trae la orden", salida)
+
+
+class ÓrdenesDeLaAyuda(unittest.TestCase):
+    def test_las_ordenes_salen_de_la_ayuda_real_del_nucleo(self):
+        self.assertEqual(reglas.ordenes(AYUDA_DEL_NÚCLEO),
+                         {"anotar", "regla", "checks", "clases", "repartir"})
+
+
+class SoloLoQueNecesita(Base):
+    """`registrar.py` es código de la PR y juzga filas sin autenticarse: recibe solo lo que necesita.
+
+    Lo que sale del entorno del paso es lo que está en la lista, se llame como se llame lo demás, y cada
+    una de las dos que pasan tiene aquí la prueba de para qué le sirve al hijo. No aísla al hijo
+    (`/proc/<ppid>/environ` sigue ahí): eso está escrito junto a `entorno_minimo`.
+    """
+
+    def visto(self, archivo, **del_paso):
+        self.registrar(ESPÍA)
+        entorno = dict(CREDENCIALES_DEL_PASO, GITHUB_REPOSITORY="mariomina/.github", **del_paso)
+        with mock.patch.dict(os.environ, entorno):
+            self.correr(diff(reglas.REGISTRO, 7, '{"n": 7}'))
+        return json.loads((self.raiz / archivo).read_text(encoding="utf-8"))
+
+    def carpeta(self):
+        """Una carpeta temporal fuera del checkout, para el `git` de mentira o para el `HOME` del hijo."""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        return Path(tmp.name)
+
+    def test_no_ve_nada_del_paso_cuando_se_le_pregunta_por_la_orden(self):
+        entorno = self.visto("visto-help.txt")["entorno"]
+        self.assertNotIn("no-debe-verse", repr(entorno))
+        self.assertNotIn("GITHUB_REPOSITORY", entorno)
+        self.assertIn("PATH", entorno)
+
+    def test_no_ve_nada_del_paso_cuando_juzga_las_filas(self):
+        entorno = self.visto("visto-checks.txt")["entorno"]
+        self.assertNotIn("no-debe-verse", repr(entorno))
+        self.assertNotIn("GITHUB_REPOSITORY", entorno)
+        self.assertIn("PATH", entorno)
+
+    def test_solo_pasan_las_variables_de_la_lista(self):
+        """Lo que git y `registrar.py` necesitan pasa; la configuración de git por entorno y el resto, no."""
+        entorno = dict(CREDENCIALES_DEL_PASO, PATH="/usr/bin", HOME="/home/runner", LANG="C.UTF-8",
+                       LC_ALL="C.UTF-8", GITHUB_REPOSITORY="mariomina/.github", GIT_CONFIG_COUNT="1",
+                       GIT_CONFIG_KEY_0="user.name", GIT_CONFIG_VALUE_0="Mario")
+        self.assertEqual(reglas.entorno_minimo(entorno), {"PATH": "/usr/bin", "HOME": "/home/runner"})
+
+    def test_el_path_que_recibe_decide_que_git_corre(self):
+        """Para qué le sirve `PATH`: `registrar.py` llama a `git` por el nombre y lo busca en el que recibe."""
+        bin_falso = self.carpeta()
+        (bin_falso / "git").write_text("#!/bin/sh\necho 'git de mentira'\n", encoding="utf-8")
+        (bin_falso / "git").chmod(0o755)
+        self.assertEqual(self.visto("visto-checks.txt", PATH=str(bin_falso))["git"], "git de mentira")
+
+    def test_el_home_que_recibe_decide_su_casa_y_la_configuracion_global_de_git(self):
+        """Para qué le sirve `HOME`: `registrar.py` resuelve `Path.home()` y git lee de ahí su global."""
+        casa = self.carpeta()
+        (casa / ".gitconfig").write_text("[user]\n\tname = Desde el HOME del paso\n", encoding="utf-8")
+        visto = self.visto("visto-checks.txt", HOME=str(casa))
+        self.assertEqual(visto["casa"], str(casa))
+        self.assertEqual(visto["usuario"], "Desde el HOME del paso")
+
+    def test_el_motivo_acentuado_del_hijo_llega_entero_sin_lang_ni_lc_all(self):
+        """Por qué `LANG` y `LC_ALL` no hacen falta: el hijo sigue escribiendo en UTF-8 (PEP 538 y 540)."""
+        self.registrar(ACENTUADO)
+        with mock.patch.dict(os.environ, dict(CREDENCIALES_DEL_PASO, LANG="C.UTF-8", LC_ALL="C.UTF-8")):
+            codigo, salida = self.correr(diff(reglas.REGISTRO, 7, '{"n": 7}'))
+        self.assertEqual(codigo, 1)
+        self.assertIn(MOTIVO, salida)
 
 
 class RegistrarRoto(Base):
