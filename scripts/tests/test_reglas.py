@@ -55,7 +55,9 @@ c.add_argument("--lineas")
 p.parse_args()
 '''
 # Lo que el paso `Reglas resolubles` puede tener en su entorno: lo que le pasa `acciones/pr`, lo que exporta
-# el job que la llama y lo que pone el runner sin que nadie lo declare.
+# el job que la llama y lo que pone el runner sin que nadie lo declare. Los cuatro últimos no llevan ningún
+# trozo de nombre que delate una credencial, y `MI_CAJA_FUERTE` no es de ninguna familia conocida: con una
+# lista de lo que pasa da igual cómo se llamen.
 CREDENCIALES_DEL_PASO = {
     "GH_TOKEN": "no-debe-verse-1",
     "GH_TOKEN_ESCALA_AGENCIA": "no-debe-verse-2",
@@ -64,6 +66,11 @@ CREDENCIALES_DEL_PASO = {
     "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "no-debe-verse-5",
     "APP_PRIVATE_KEY": "no-debe-verse-6",
     "SSH_AUTH_SOCK": "no-debe-verse-7",
+    "GH_PAT": "no-debe-verse-8",
+    "DB_PASS": "no-debe-verse-9",
+    "SSH_PASSPHRASE": "no-debe-verse-10",
+    "DATABASE_URL": "no-debe-verse-11",
+    "MI_CAJA_FUERTE": "no-debe-verse-12",
 }
 # La ayuda real de `automejora/registrar.py` de mario-nucleo en la rama `e08-s3-regla`
 # (mariomina/mario-nucleo#572), que es quien produce el formato que lee el paso.
@@ -156,8 +163,12 @@ class ÓrdenesDeLaAyuda(unittest.TestCase):
                          {"anotar", "regla", "checks", "clases", "repartir"})
 
 
-class MínimoPrivilegio(Base):
-    """`registrar.py` es código de la PR y juzga filas sin autenticarse: corre sin las credenciales del paso."""
+class SoloLoQueNecesita(Base):
+    """`registrar.py` es código de la PR y juzga filas sin autenticarse: recibe solo lo que necesita.
+
+    Lo que sale del entorno del paso es lo que está en la lista, se llame como se llame lo demás. No aísla
+    al hijo (`/proc/<ppid>/environ` sigue ahí): eso está escrito junto a `entorno_minimo`.
+    """
 
     def visto(self, archivo):
         self.registrar(ESPÍA)
@@ -166,23 +177,25 @@ class MínimoPrivilegio(Base):
             self.correr(diff(reglas.REGISTRO, 7, '{"n": 7}'))
         return (self.raiz / archivo).read_text(encoding="utf-8")
 
-    def test_no_ve_las_credenciales_cuando_se_le_pregunta_por_la_orden(self):
+    def test_no_ve_nada_del_paso_cuando_se_le_pregunta_por_la_orden(self):
         visto = self.visto("visto-help.txt")
         self.assertNotIn("no-debe-verse", visto)
-        self.assertIn("GITHUB_REPOSITORY", visto)
+        self.assertNotIn("GITHUB_REPOSITORY", visto)
         self.assertIn("PATH", visto)
 
-    def test_no_ve_las_credenciales_cuando_juzga_las_filas(self):
+    def test_no_ve_nada_del_paso_cuando_juzga_las_filas(self):
         visto = self.visto("visto-checks.txt")
         self.assertNotIn("no-debe-verse", visto)
-        self.assertIn("GITHUB_REPOSITORY", visto)
+        self.assertNotIn("GITHUB_REPOSITORY", visto)
         self.assertIn("PATH", visto)
 
-    def test_la_configuracion_de_git_por_entorno_se_va_entera(self):
-        """`GIT_CONFIG_COUNT` sin su `GIT_CONFIG_KEY_0` deja a git sin arrancar, y `registrar.py` usa git."""
-        entorno = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "user.name",
-                   "GIT_CONFIG_VALUE_0": "Mario", "PATH": "/usr/bin"}
-        self.assertEqual(reglas.sin_credenciales(entorno), {"PATH": "/usr/bin"})
+    def test_solo_pasan_las_variables_de_la_lista(self):
+        """Lo que git y `registrar.py` necesitan pasa; la configuración de git por entorno y el resto, no."""
+        entorno = dict(CREDENCIALES_DEL_PASO, PATH="/usr/bin", HOME="/home/runner", LANG="C.UTF-8",
+                       LC_ALL="C.UTF-8", GITHUB_REPOSITORY="mariomina/.github", GIT_CONFIG_COUNT="1",
+                       GIT_CONFIG_KEY_0="user.name", GIT_CONFIG_VALUE_0="Mario")
+        self.assertEqual(reglas.entorno_minimo(entorno),
+                         {"PATH": "/usr/bin", "HOME": "/home/runner", "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8"})
 
 
 class RegistrarRoto(Base):

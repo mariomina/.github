@@ -6,8 +6,8 @@ repo, que guarda la única definición de qué forma tiene una `regla` de tipo c
 aquí no se reimplementa.
 El paso no hace nada y sale con 0 cuando la PR no añade ninguna fila, cuando el repo no tiene
 `automejora/registrar.py`, o cuando ese `registrar.py` todavía no trae la orden `checks`.
-Ese `registrar.py` es código de la PR, así que corre con el mínimo privilegio: el entorno del paso sin
-ninguna credencial, que para juzgar filas no necesita.
+Ese `registrar.py` es código de la PR, así que no recibe el entorno del paso con su `GH_TOKEN`, sino solo
+las variables que necesita para juzgar filas (`entorno_minimo`, que las lista y dice hasta dónde llega).
 Falla con `::error file=<archivo>,line=<n>::<motivo>` y sale con 1, también si el `registrar.py` del repo
 está roto: lo que no se ha podido juzgar no pasa por bueno.
 Uso en CI: GH_TOKEN=… GITHUB_REPOSITORY=dueño/repo python3 -I scripts/reglas.py <número de PR>
@@ -25,14 +25,15 @@ AQUI = Path(__file__).resolve().parent
 REGISTRO = ".nucleo/correcciones.jsonl"
 REGISTRAR = "automejora/registrar.py"
 ORDEN = "checks"
-# Un nombre que lleve uno de estos trozos lleva una credencial: el `GH_TOKEN` del paso y los `GH_TOKEN_<DUEÑO>`
-# o `GITHUB_TOKEN` que exporte el job, el `ACTIONS_RUNTIME_TOKEN` y el `ACTIONS_ID_TOKEN_REQUEST_TOKEN` del
-# runner, un `APP_PRIVATE_KEY` o el `SSH_AUTH_SOCK` de un agente. Se va por el nombre, no por una lista: el job
-# que llama a la acción puede exportar cualquiera.
-CREDENCIALES = ("TOKEN", "SECRET", "PASSWORD", "CREDENTIAL", "KEY", "AUTH")
-# La configuración de git por entorno se va entera: un `GIT_CONFIG_VALUE_<n>` puede llevar la cabecera con el
-# token, y dejar `GIT_CONFIG_COUNT` sin su `GIT_CONFIG_KEY_<n>` deja a git sin arrancar (`registrar.py` lo usa).
-FAMILIA_GIT = "GIT_CONFIG_"
+# Lo único que pasa al hijo, por lo que usan `python3 -I` (que ya ignora las `PYTHON*`), git y la orden
+# `checks`: `PATH`, porque `registrar.py` llama a `git` por el nombre; `HOME`, porque git lee de ahí la
+# configuración global (el `safe.directory` que escribe `actions/checkout`); y `LANG`/`LC_ALL`, para la
+# codificación del texto que escriben git y `registrar.py`. Es una lista de lo que pasa y no un filtro de
+# nombres sospechosos, que deja entrar cualquier credencial con un nombre que no previó (`GH_PAT`, `DB_PASS`,
+# `DATABASE_URL`), y el job que llama a la acción puede exportar la que quiera.
+# `GIT_CONFIG_COUNT`/`KEY_<n>`/`VALUE_<n>` tampoco pasan: un `VALUE_<n>` puede llevar la cabecera con el token,
+# y git arranca igual sin ellos (la configuración del repo y la global siguen en su sitio).
+PERMITIDAS = ("PATH", "HOME", "LANG", "LC_ALL")
 RE_FALLO = re.compile(r"^(?P<archivo>[^\s:]+):(?P<linea>\d+): (?P<motivo>.+)$")
 RE_ORDENES = re.compile(r"\{([^{}]+)\}")
 
@@ -45,11 +46,15 @@ def hermano(nombre):
     return modulo
 
 
-def sin_credenciales(entorno=None):
-    """El entorno del paso sin ninguna credencial, para el `registrar.py` de la PR (mínimo privilegio)."""
+def entorno_minimo(entorno=None):
+    """Solo las `PERMITIDAS`, para el `registrar.py` de la PR: el resto del entorno del paso no lo necesita.
+
+    Hasta aquí llega: no aísla al hijo. Corre como el mismo usuario que el paso, así que puede leer
+    `/proc/<ppid>/environ` y ver ahí el entorno entero del padre, con su `GH_TOKEN`. Lo que se quita es el
+    camino cómodo, no el acceso; frente a un `registrar.py` hostil la defensa sigue siendo revisar la PR.
+    """
     entorno = os.environ if entorno is None else entorno
-    return {n: v for n, v in entorno.items()
-            if not (n.upper().startswith(FAMILIA_GIT) or any(t in n.upper() for t in CREDENCIALES))}
+    return {n: v for n, v in entorno.items() if n in PERMITIDAS}
 
 
 def ordenes(ayuda):
@@ -78,7 +83,7 @@ def soporta_checks(raiz, ejecutar=subprocess.run):
     if not registrar.is_file():
         return "calla", f"Reglas: el repo no tiene {REGISTRAR}"
     hecho = ejecutar([sys.executable, "-I", str(registrar), "--help"],
-                     capture_output=True, text=True, cwd=raiz, env=sin_credenciales())
+                     capture_output=True, text=True, cwd=raiz, env=entorno_minimo())
     if hecho.returncode != 0:
         aviso = (f"::error file={REGISTRAR}::Reglas: `{REGISTRAR} --help` salió con {hecho.returncode};"
                  f" las filas que la PR añade a {REGISTRO} no se han podido juzgar")
@@ -91,7 +96,7 @@ def soporta_checks(raiz, ejecutar=subprocess.run):
 def juzgar(raiz, filas, ejecutar=subprocess.run):
     """`(salida, texto)` de `registrar.py checks` sobre esas filas."""
     orden = [sys.executable, "-I", str(raiz / REGISTRAR), ORDEN, "--lineas", ",".join(str(n) for n in filas)]
-    hecho = ejecutar(orden, capture_output=True, text=True, cwd=raiz, env=sin_credenciales())
+    hecho = ejecutar(orden, capture_output=True, text=True, cwd=raiz, env=entorno_minimo())
     return hecho.returncode, (hecho.stdout or "") + (hecho.stderr or "")
 
 
