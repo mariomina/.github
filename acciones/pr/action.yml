@@ -9,7 +9,7 @@
 # llamador incluye `types: [opened, edited, synchronize, reopened]`.
 # Los pasos de consistencia y de secretos leen los archivos de la PR por la API con el mismo token: no necesitan historia en el checkout (consistencia sí lee el checkout
 # para comprobar que una ruta citada existe).
-# Pasos, en orden: título convencional, contrato de PR (`## Objetivo`, `## Hecho cuando`, `## Prueba`), consistencia
+# Pasos, en orden: título convencional, contrato de PR (`## Why`, `## What changed`, `## Verification`), consistencia
 # (nombres viejos y rutas inexistentes en las líneas que añade la PR), AGENTS.md, secretos, reglas resolubles
 # (las `regla` de tipo check de las filas que la PR añade a `.nucleo/correcciones.jsonl`), conflictos, lint y Python.
 # Cada paso corre aunque falle el anterior: un título mal escrito no oculta el resultado de los tests.
@@ -26,7 +26,7 @@ inputs:
     description: Comprobar que el título de la PR sigue Conventional Commits
     default: "true"
   contrato:
-    description: Comprobar que el cuerpo de la PR lleva `## Objetivo`, `## Hecho cuando` y `## Prueba` (CONTRIBUTING.md)
+    description: Comprobar que el cuerpo de la PR lleva `## Why`, `## What changed` y `## Verification` (CONTRIBUTING.md)
     default: "true"
   contrato-exentos:
     description: Logins exentos del contrato, separados por comas (escriben su propio cuerpo)
@@ -88,7 +88,7 @@ runs:
           revert
           experiment
         requireScope: false
-    - name: Contrato de PR (Objetivo, Hecho cuando, Prueba)
+    - name: Contrato de PR (Why, What changed, Verification)
       if: ${{ !cancelled() && inputs.contrato == 'true' && startsWith(github.event_name, 'pull_request') }}
       shell: bash
       env:

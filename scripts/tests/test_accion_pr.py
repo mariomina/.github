@@ -28,7 +28,7 @@ ACCION = RAIZ / "acciones" / "pr" / "action.yml"
 # que llama, y `Detectar lint` y `Lint` son el lint con ruff, que se enciende o no según la configuración.
 PASOS = {
     "Título convencional": "título convencional",
-    "Contrato de PR (Objetivo, Hecho cuando, Prueba)": "contrato de PR",
+    "Contrato de PR (Why, What changed, Verification)": "contrato de PR",
     "Consistencia (nombres viejos y rutas)": "consistencia",
     "AGENTS.md (filtro global, modo repo)": "AGENTS.md",
     "Secretos (gitleaks, líneas que añade la PR)": "secretos",

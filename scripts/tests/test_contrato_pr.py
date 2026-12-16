@@ -1,4 +1,4 @@
-"""El check del contrato de PR nombra cada sección que falta o está vacía, y respeta los exentos (AD-12)."""
+"""El check del contrato de PR nombra cada sección que falta o está vacía, y respeta los exentos."""
 import io
 import json
 import os
@@ -13,7 +13,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import contrato_pr  # noqa: E402
 
 RAIZ = Path(__file__).resolve().parents[2]
-COMPLETO = "## Objetivo\nUno.\n\n## Hecho cuando\n- Dos.\n\n## Prueba\nTres.\n"
+ANTERIOR = "## Objetivo\nUno.\n\n## Hecho cuando\n- Dos.\n\n## Prueba\nTres.\n"
+COMPLETO = "## Why\nUno.\n\n## What changed\n- Dos.\n\n## Verification\nTres.\n"
 
 
 class Faltan(unittest.TestCase):
@@ -21,61 +22,61 @@ class Faltan(unittest.TestCase):
         self.assertEqual(contrato_pr.faltan(COMPLETO), [])
 
     def test_sin_prueba_la_nombra(self):
-        self.assertEqual(contrato_pr.faltan("## Objetivo\nUno.\n## Hecho cuando\nDos.\n"), ["Prueba"])
+        self.assertEqual(contrato_pr.faltan("## Why\nUno.\n## What changed\nDos.\n"), ["Verification"])
 
     def test_cuerpo_vacio_o_nulo_las_nombra_todas(self):
         self.assertEqual(contrato_pr.faltan(None), list(contrato_pr.SECCIONES))
         self.assertEqual(contrato_pr.faltan(""), list(contrato_pr.SECCIONES))
 
     def test_seccion_vacia_falla(self):
-        self.assertEqual(contrato_pr.faltan(COMPLETO.replace("Tres.\n", "\n")), ["Prueba"])
+        self.assertEqual(contrato_pr.faltan(COMPLETO.replace("Tres.\n", "\n")), ["Verification"])
 
     def test_plantilla_sin_rellenar_falla(self):
         plantilla = (RAIZ / ".github" / "pull_request_template.md").read_text(encoding="utf-8")
         self.assertEqual(contrato_pr.faltan(plantilla), list(contrato_pr.SECCIONES))
 
-    def test_plantilla_abre_con_las_tres_secciones_en_orden(self):
+    def test_plantilla_lleva_las_seis_secciones_de_pstack_en_orden(self):
         plantilla = (RAIZ / ".github" / "pull_request_template.md").read_text(encoding="utf-8")
         titulos = [x for x in plantilla.splitlines() if x.startswith("## ")]
-        self.assertEqual(titulos, [f"## {s}" for s in contrato_pr.SECCIONES])
+        self.assertEqual(titulos, ["## Why", "## What changed", "## Scope", "## Tradeoffs", "## Blast Radius", "## Verification"])
 
     def test_titulo_de_otro_nivel_no_cuenta(self):
-        self.assertEqual(contrato_pr.faltan(COMPLETO.replace("## Prueba", "### Prueba")), ["Prueba"])
+        self.assertEqual(contrato_pr.faltan(COMPLETO.replace("## Verification", "### Verification")), ["Verification"])
 
     def test_subtitulo_es_texto_de_la_seccion(self):
         self.assertEqual(contrato_pr.faltan(COMPLETO.replace("Tres.", "### Caso\n- ok")), [])
 
     def test_titulo_dentro_de_un_bloque_de_codigo_no_cuenta(self):
-        cuerpo = COMPLETO.split("## Prueba")[0] + "```\n## Prueba\nTres.\n```\n"
-        self.assertEqual(contrato_pr.faltan(cuerpo), ["Prueba"])
+        cuerpo = COMPLETO.split("## Verification")[0] + "```\n## Verification\nTres.\n```\n"
+        self.assertEqual(contrato_pr.faltan(cuerpo), ["Verification"])
         self.assertEqual(contrato_pr.faltan(COMPLETO.replace("Tres.", "```\n## Otra\n```")), [])
 
     def test_titulo_con_cuatro_espacios_de_sangria_no_cuenta(self):
         # CommonMark: 4 o más espacios son un bloque de código indentado, no un título.
-        self.assertEqual(contrato_pr.faltan(COMPLETO.replace("## Objetivo", "    ## Objetivo")), ["Objetivo"])
-        self.assertEqual(contrato_pr.faltan(COMPLETO.replace("## Objetivo", "\t## Objetivo")), ["Objetivo"])
+        self.assertEqual(contrato_pr.faltan(COMPLETO.replace("## Why", "    ## Why")), ["Why"])
+        self.assertEqual(contrato_pr.faltan(COMPLETO.replace("## Why", "\t## Why")), ["Why"])
 
     def test_titulo_con_hasta_tres_espacios_de_sangria_cuenta(self):
         for sangria in ("", " ", "  ", "   "):
-            self.assertEqual(contrato_pr.faltan(COMPLETO.replace("## Objetivo", sangria + "## Objetivo")), [], sangria)
+            self.assertEqual(contrato_pr.faltan(COMPLETO.replace("## Why", sangria + "## Why")), [], sangria)
 
     def test_valla_de_acentos_no_se_cierra_con_tildes(self):
-        cuerpo = "## Objetivo\nUno.\n```\n~~~\n## Hecho cuando\nDos.\n## Prueba\nTres.\n"
-        self.assertEqual(contrato_pr.faltan(cuerpo), ["Hecho cuando", "Prueba"])
-        cuerpo = "## Objetivo\nUno.\n~~~\n```\n## Hecho cuando\nDos.\n## Prueba\nTres.\n"
-        self.assertEqual(contrato_pr.faltan(cuerpo), ["Hecho cuando", "Prueba"])
+        cuerpo = "## Why\nUno.\n```\n~~~\n## What changed\nDos.\n## Verification\nTres.\n"
+        self.assertEqual(contrato_pr.faltan(cuerpo), ["What changed", "Verification"])
+        cuerpo = "## Why\nUno.\n~~~\n```\n## What changed\nDos.\n## Verification\nTres.\n"
+        self.assertEqual(contrato_pr.faltan(cuerpo), ["What changed", "Verification"])
 
     def test_valla_se_cierra_con_el_mismo_caracter_y_al_menos_la_misma_longitud(self):
-        base = "## Objetivo\nUno.\n{a}\ncodigo\n{c}\n## Hecho cuando\nDos.\n## Prueba\nTres.\n"
+        base = "## Why\nUno.\n{a}\ncodigo\n{c}\n## What changed\nDos.\n## Verification\nTres.\n"
         for abre, cierra in (("```", "```"), ("~~~", "~~~"), ("```", "`````"), ("~~~~", "~~~~~~"), ("```py", "```")):
             self.assertEqual(contrato_pr.faltan(base.format(a=abre, c=cierra)), [], (abre, cierra))
         # Una valla más corta no cierra; una con info string tampoco.
         for abre, cierra in (("````", "```"), ("```", "```x")):
-            self.assertEqual(contrato_pr.faltan(base.format(a=abre, c=cierra)), ["Hecho cuando", "Prueba"], (abre, cierra))
+            self.assertEqual(contrato_pr.faltan(base.format(a=abre, c=cierra)), ["What changed", "Verification"], (abre, cierra))
 
     def test_comentarios_y_crlf(self):
         cuerpo = COMPLETO.replace("Tres.", "<!-- pista -->").replace("\n", "\r\n")
-        self.assertEqual(contrato_pr.faltan(cuerpo), ["Prueba"])
+        self.assertEqual(contrato_pr.faltan(cuerpo), ["Verification"])
 
 
 class Exentos(unittest.TestCase):
@@ -122,13 +123,28 @@ class Main(unittest.TestCase):
         return {"body": cuerpo, "user": {"login": autor}, "head": {"ref": rama}}
 
     def test_sin_prueba_falla_y_nombra_la_seccion(self):
-        rc, salida = self.correr(self.pr(COMPLETO.split("## Prueba")[0]), {})
+        rc, salida = self.correr(self.pr(COMPLETO.split("## Verification")[0]), {})
         self.assertEqual(rc, 1)
-        self.assertIn("`## Prueba`", salida)
-        self.assertNotIn("`## Objetivo`", salida)
+        self.assertIn("`## Verification`", salida)
+        self.assertNotIn("`## Why`", salida)
 
     def test_completo_pasa(self):
         self.assertEqual(self.correr(self.pr(COMPLETO), {})[0], 0)
+
+    def test_formato_anterior_completo_pasa(self):
+        self.assertEqual(self.correr(self.pr(ANTERIOR), {})[0], 0)
+
+    def test_formato_anterior_incompleto_falla_y_nombra_las_secciones_nuevas(self):
+        rc, salida = self.correr(self.pr(ANTERIOR.split("## Prueba")[0]), {})
+        self.assertEqual(rc, 1)
+        for seccion in contrato_pr.SECCIONES:
+            self.assertIn(f"`## {seccion}`", salida)
+
+    def test_mezcla_de_los_dos_formatos_falla(self):
+        cuerpo = "## Why\nUno.\n\n## Hecho cuando\n- Dos.\n\n## Verification\nTres.\n"
+        rc, salida = self.correr(self.pr(cuerpo), {})
+        self.assertEqual(rc, 1)
+        self.assertIn("`## What changed`", salida)
 
     def test_exentos_por_autor_y_por_rama(self):
         env = {"CONTRATO_EXENTOS": "dependabot[bot]", "CONTRATO_RAMAS_EXENTAS": "release-please--branches--"}
@@ -144,14 +160,14 @@ class Main(unittest.TestCase):
         self.assertEqual(self.correr(self.pr(None, rama="release-please--branches--main"), env)[0], 0)
 
     def test_cuerpo_con_titulo_sangrado_cuatro_espacios_falla(self):
-        rc, salida = self.correr(self.pr(COMPLETO.replace("## Objetivo", "    ## Objetivo")), {})
+        rc, salida = self.correr(self.pr(COMPLETO.replace("## Why", "    ## Why")), {})
         self.assertEqual(rc, 1)
-        self.assertIn("`## Objetivo`", salida)
+        self.assertIn("`## Why`", salida)
 
     def test_cuerpo_con_valla_de_acentos_cerrada_con_tildes_falla(self):
-        rc, salida = self.correr(self.pr("## Objetivo\nUno.\n```\n~~~\n## Hecho cuando\nDos.\n## Prueba\nTres.\n"), {})
+        rc, salida = self.correr(self.pr("## Why\nUno.\n```\n~~~\n## What changed\nDos.\n## Verification\nTres.\n"), {})
         self.assertEqual(rc, 1)
-        self.assertIn("`## Prueba`", salida)
+        self.assertIn("`## Verification`", salida)
 
 
 if __name__ == "__main__":
