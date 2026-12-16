@@ -77,7 +77,7 @@ PASOS = {
     },
     # Va después de `Detectar lint` a propósito: lee su salida para decidir si hace falta `uv`.
     "astral-sh/setup-uv": {
-        "uses": "astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3",
+        "uses": "astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2",
         "if": "${{ !cancelled() && (steps.py.outputs.hay == 'true' || steps.lint.outputs.config != '') }}",
         "with": {"python-version": "${{ inputs.python-version }}"},
     },

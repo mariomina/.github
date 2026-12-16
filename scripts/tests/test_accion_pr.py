@@ -41,7 +41,7 @@ PASOS = {
 }
 # Pasos que no comprueban nada: montan lo que el siguiente necesita. El de `setup-uv` no lleva `name`, así
 # que va por su `uses:`; otro paso sin nombre hace fallar el test hasta que se decide dónde va.
-PREPARACIÓN = {"Instalar", "astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2"}
+PREPARACIÓN = {"Instalar", "astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951"}
 # Dónde empieza el texto que anuncia los pasos en cada archivo.
 TEXTOS = {
     ".github/workflows/pr.yml": "# El job `pr` llama a la acción `acciones/pr`",
