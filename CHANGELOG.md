@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.24.0](https://github.com/mariomina/.github/compare/v1.23.0...v1.24.0) (2026-12-16)
+
+
+### Novedades
+
+* **pr:** el contrato de PR pide el formato de pstack ([#116](https://github.com/mariomina/.github/issues/116)) ([5090e92](https://github.com/mariomina/.github/commit/5090e9204f3665b630b378f4487c0a93d680215b))
+
 ## [1.23.0](https://github.com/mariomina/.github/compare/v1.22.2...v1.23.0) (2026-12-15)
 
 
