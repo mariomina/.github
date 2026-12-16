@@ -1,11 +1,23 @@
-## Objetivo
+## Why
 
 <!-- Qué problema resuelve esta PR y para quién. -->
 
-## Hecho cuando
+## What changed
 
-<!-- Lista de condiciones comprobables. El verificador juzga el head contra esta lista. -->
+<!-- Qué hace ahora que antes no hacía. El verificador comprueba cada punto sobre el head. -->
 
-## Prueba
+## Scope
 
-<!-- Cómo se comprobó cada condición: comandos, salidas o enlaces. -->
+<!-- Qué queda fuera. Borra la sección si está vacía. -->
+
+## Tradeoffs
+
+<!-- Alternativas descartadas por las que preguntaría quien revisa. Borra la sección si está vacía. -->
+
+## Blast Radius
+
+<!-- Qué más puede romperse y cómo se revierte. Borra la sección si está vacía. -->
+
+## Verification
+
+<!-- Cómo se comprobó cada punto: comandos, salidas o enlaces. -->

@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: ${{ github.event.action == 'synchronize' }}
 
 # El job `pr` llama a la acción `acciones/pr`, que corre en este orden: título convencional, `Contrato de PR`
-# (`## Objetivo`, `## Hecho cuando`, `## Prueba`, según CommonMark), `Consistencia (nombres viejos y rutas)`
+# (`## Why`, `## What changed`, `## Verification`, según CommonMark), `Consistencia (nombres viejos y rutas)`
 # (`scripts/consistencia.py`), AGENTS.md, secretos, `Reglas resolubles` (`scripts/reglas.py`: las `regla` de
 # tipo check que la PR añade al registro de correcciones), `Sin marcas de conflicto` (ninguna línea abre un
 # `<<<<<<<` sin cerrar), `Lint` (ruff, solo si el repo tiene configuración de ruff) y CI de Python; después,

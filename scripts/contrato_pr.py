@@ -1,5 +1,7 @@
-"""Contrato de PR (AD-12): el cuerpo de la PR lleva `## Objetivo`, `## Hecho cuando` y `## Prueba`, cada una con texto.
+"""Contrato de PR: el cuerpo lleva las secciones del formato de pstack (`skills/poteto-mode/worker.md`).
 
+`## Why`, `## What changed` y `## Verification` son obligatorias y llevan texto; `## Scope`, `## Tradeoffs` y
+`## Blast Radius` se omiten si están vacías. También pasa un cuerpo con el formato anterior completo.
 Lee la PR del evento de GitHub (`GITHUB_EVENT_PATH`). Sale con 1 y nombra cada sección que falta o está vacía.
 Lee Markdown según CommonMark (sangría de títulos, vallas). Quedan exentas las PR cuyo autor está en `CONTRATO_EXENTOS` (logins separados por comas o espacios) o cuya rama
 empieza por un prefijo de `CONTRATO_RAMAS_EXENTAS`: Dependabot y release-please escriben su propio cuerpo.
@@ -11,7 +13,9 @@ import os
 import re
 import sys
 
-SECCIONES = ("Objetivo", "Hecho cuando", "Prueba")
+SECCIONES = ("Why", "What changed", "Verification")
+# Las PR abiertas antes del cambio de formato siguen pasando.
+ANTERIOR = ("Objetivo", "Hecho cuando", "Prueba")
 COMENTARIO = re.compile(r"<!--.*?-->", re.S)
 # CommonMark: un título ATX lleva de 0 a 3 espacios de sangría (4 o más es un bloque de código indentado).
 TITULO = re.compile(r"^ {0,3}(#{1,6})[ \t]+(.+?)[ \t#]*$")
@@ -19,8 +23,8 @@ TITULO = re.compile(r"^ {0,3}(#{1,6})[ \t]+(.+?)[ \t#]*$")
 VALLA = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 
 
-def faltan(cuerpo):
-    """Las secciones del contrato que faltan o están vacías, en el orden del contrato."""
+def faltan(cuerpo, secciones=SECCIONES):
+    """Las secciones que faltan o están vacías, en el orden de `secciones`."""
     texto = COMENTARIO.sub("", cuerpo or "").replace("\r\n", "\n")
     contenido = {}
     actual = None
@@ -45,7 +49,7 @@ def faltan(cuerpo):
             continue
         if actual is not None:
             contenido[actual] += linea.strip()
-    return [s for s in SECCIONES if not contenido.get(s)]
+    return [s for s in secciones if not contenido.get(s)]
 
 
 def lista(valor):
@@ -66,6 +70,9 @@ def main(argv):
         cuerpo, autor, rama = pr.get("body"), pr["user"]["login"], pr["head"]["ref"]
     if exenta(autor, rama, lista(os.environ.get("CONTRATO_EXENTOS")), lista(os.environ.get("CONTRATO_RAMAS_EXENTAS"))):
         print("PR exenta del contrato (autor o rama en la lista de exentos)")
+        return 0
+    if not faltan(cuerpo, ANTERIOR):
+        print("Contrato de PR completo, con el formato anterior: " + ", ".join(f"## {s}" for s in ANTERIOR))
         return 0
     falta = faltan(cuerpo)
     for s in falta:
