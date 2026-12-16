@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.24.1](https://github.com/mariomina/.github/compare/v1.24.0...v1.24.1) (2026-12-16)
+
+
+### Correcciones
+
+* **deps:** actualizar 4 acciones y los 2 tests que fijan la versión de setup-uv ([#118](https://github.com/mariomina/.github/issues/118)) ([31b48dd](https://github.com/mariomina/.github/commit/31b48dd1c68b2e9b4ae6128fb22a97513577a1b6))
+
 ## [1.24.0](https://github.com/mariomina/.github/compare/v1.23.0...v1.24.0) (2026-12-16)
 
 
