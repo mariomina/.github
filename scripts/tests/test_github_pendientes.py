@@ -340,7 +340,22 @@ class Repos(unittest.TestCase):
                     "- **w**: `~/Documentos/Mario/w`. `git clone git@github.com:e/w.git`.\n"
                     "- **a**: `~/Documentos/Mario/a`. `git clone git@github.com:o/a.git`.\n",
         }
-        with mock.patch.object(filtro, "leer_remoto", side_effect=textos.get):
+        with mock.patch.object(filtro, "leer_remoto", side_effect=lambda n, a="AGENTS.md": textos.get(n) if a == "AGENTS.md" else None):
+            self.assertEqual(gp.repos(filtro), [gp.HOME_REPO, "o/a", "e/ag", "e/w"])
+
+    def test_punteros_del_nucleo_en_reglas_globales(self):
+        """Los punteros del núcleo viven en REGLAS-GLOBALES.md (sección «Repos»), no en su AGENTS.md."""
+        filtro = gp.cargar_filtro()
+        textos = {
+            (gp.HOME_REPO, "AGENTS.md"): "tipo-repo: home\n\n## Reglas de este repo\n\n- Propia.\n",
+            (gp.HOME_REPO, "REGLAS-GLOBALES.md"): "# Reglas globales\n\n## Repos\n\n"
+                "- **a** (producto): `~/Documentos/Mario/a`. `git clone https://github.com/o/a.git`.\n"
+                "- **ag**: `~/Documentos/Mario/ag`. `git clone https://github.com/e/ag.git`.\n",
+            ("o/a", "AGENTS.md"): "tipo-repo: producto\n",
+            ("e/ag", "AGENTS.md"): "tipo-repo: home\n\n## Otros repos\n\n"
+                                   "- **w**: `~/Documentos/Mario/w`. `git clone git@github.com:e/w.git`.\n",
+        }
+        with mock.patch.object(filtro, "leer_remoto", side_effect=lambda n, a="AGENTS.md": textos.get((n, a))):
             self.assertEqual(gp.repos(filtro), [gp.HOME_REPO, "o/a", "e/ag", "e/w"])
 
     def test_sin_agents_md_de_home(self):
