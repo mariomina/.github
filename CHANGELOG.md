@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.24.2](https://github.com/mariomina/.github/compare/v1.24.1...v1.24.2) (2026-12-18)
+
+
+### Correcciones
+
+* **filtro_global:** leer las reglas globales de REGLAS-GLOBALES.md del núcleo ([#120](https://github.com/mariomina/.github/issues/120)) ([939cf5b](https://github.com/mariomina/.github/commit/939cf5bc0b20077226e51140b30b7bae0c00cd7d))
+
 ## [1.24.1](https://github.com/mariomina/.github/compare/v1.24.0...v1.24.1) (2026-12-16)
 
 
