@@ -104,6 +104,21 @@ class FiltroGlobal(unittest.TestCase):
         self.assertEqual([(v["repo"], v["regla"], v["linea"]) for v in self.correr()["violaciones"]],
                          [("mario-nucleo", "excepcion-a-global", 9)])
 
+    def test_reglas_globales_en_su_archivo(self):
+        """Las reglas globales y sus punteros viven en mario-nucleo/REGLAS-GLOBALES.md, fuera de su AGENTS.md."""
+        globales = home_md(["a"]).split("## Reglas globales", 1)[1].replace("## Otros repos", "## Repos")
+        nucleo = self.repo("mario-nucleo", "# home\n\ntipo-repo: home\nautonomia: 0\n\n## Reglas de este repo\n\n"
+                                           "- Excepción: en mario-nucleo no aplica la regla del perfil.\n")
+        (nucleo / filtro.GLOBALES).write_text("# Reglas globales\n\n## Principios" + globales, encoding="utf-8")
+        self.repo("a", f"# a\n\ntipo-repo: producto\nautonomia: 0\n\n- {REGLA}\n")
+        r = self.correr()
+        self.assertEqual(r["reglas_globales"], 1)  # el puntero de «Repos» no es una regla
+        self.assertEqual(self.reglas(r), [("o/a", "duplicado-de-global")])
+        (nucleo / filtro.GLOBALES).write_text(f"# Reglas globales\n\n- {REGLA}\n- Excepción: en mario-nucleo no aplica.\n",
+                                              encoding="utf-8")
+        self.assertEqual([(v["repo"], v["regla"], v.get("archivo"), v["linea"]) for v in self.correr()["violaciones"]],
+                         [("mario-nucleo", "excepcion-a-global", filtro.GLOBALES, 4)])
+
     def test_sin_agents_md_y_sin_tipo(self):
         self.repo("mario-nucleo", home_md(["a", "b"]))
         self.repo("a")
