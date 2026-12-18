@@ -5,8 +5,9 @@ todos los tipos de repo. Si un repo necesita una excepción, la regla baja de ni
 escribe la excepción.
 
 Modos:
-  completo (por defecto)  Lee mario-nucleo/AGENTS.md, recorre sus punteros (y los de cada home
-                          repo apuntado, en cascada) y revisa el AGENTS.md de cada repo.
+  completo (por defecto)  Lee las reglas globales de mario-nucleo/REGLAS-GLOBALES.md (si no existe, de la sección
+                          «Reglas globales» de su AGENTS.md), recorre los punteros de los dos archivos (y los de
+                          cada home repo apuntado, en cascada) y revisa el AGENTS.md de cada repo.
   --remoto                Igual, pero lee cada AGENTS.md por la API de GitHub (CI; necesita GH_TOKEN).
                           Un token de GitHub App vale para una sola cuenta: GH_TOKEN_<DUEÑO> (p. ej.
                           GH_TOKEN_ESCALA_AGENCIA) manda sobre GH_TOKEN en los repos de ese dueño.
@@ -47,6 +48,7 @@ NIVELES = {"0", "1", "2"}
 # descripción, que puede nombrar otras rutas (mariomina/.github#48)
 RE_RUTA = re.compile(r"^\s*- \*\*[^*]+\*\*\s*(?:\((?:[^()]|\([^()]*\))*\))?:\s*`(~/[^`]+)`")
 RE_CLONE = re.compile(r"(?:git@github\.com:|https://github\.com/)([\w.-]+/[\w.-]+?)\.git")
+GLOBALES = "REGLAS-GLOBALES.md"  # en el home: las reglas globales y sus punteros, fuera de su AGENTS.md
 RE_EXCEPCION = re.compile(
     r"(excepci[oó]n|no aplica|salvo|se ignora|ignora|no rige)[^.\n]{0,80}(regla(s)? global(es)?|mario-nucleo)",
     re.I)
@@ -69,16 +71,18 @@ def normalizar(linea):
     return re.sub(r"\s+", " ", linea.strip(" -\t")).lower()
 
 
-def reglas_globales(texto):
-    cuerpo = seccion(texto, "Reglas globales")
+def reglas_globales(texto, todo=False):
+    """Viñetas de la sección «Reglas globales» o, con `todo` (REGLAS-GLOBALES.md), de todo el texto sin los punteros."""
+    cuerpo = texto if todo else seccion(texto, "Reglas globales")
     return [normalizar(l) for l in cuerpo.splitlines()
-            if l.lstrip().startswith("- ") and len(normalizar(l)) >= MIN_REGLA]
+            if l.lstrip().startswith("- ") and not RE_RUTA.match(l) and len(normalizar(l)) >= MIN_REGLA]
 
 
 def punteros(texto):
-    """[(ruta_local, owner/repo)] de la sección 'Otros repos'; se saltan las rutas con <placeholder>."""
+    """[(ruta_local, owner/repo)] de las secciones 'Otros repos' (AGENTS.md) y 'Repos' (REGLAS-GLOBALES.md); se saltan
+    las rutas con <placeholder>."""
     salida = []
-    for linea in seccion(texto, "Otros repos").splitlines():
+    for linea in (seccion(texto, "Otros repos") + seccion(texto, "Repos")).splitlines():
         ruta = RE_RUTA.match(linea)
         if not ruta or "<" in ruta.group(1):
             continue
@@ -127,7 +131,8 @@ def archivos_remoto(nombre):
     return {e["path"] for e in api(nombre, "git/trees/HEAD?recursive=1")["tree"] if e["type"] == "blob"}
 
 
-def revisar_estructura(nombre, texto, violaciones):
+def revisar_estructura(nombre, texto, violaciones, globales_aparte=False):
+    """globales_aparte: el home tiene REGLAS-GLOBALES.md; todo su AGENTS.md son reglas de su nivel (#56)."""
     if texto is None:
         violaciones.append({"repo": nombre, "regla": "sin-agents-md"})
         return None
@@ -152,7 +157,7 @@ def revisar_estructura(nombre, texto, violaciones):
     for n, linea in enumerate(texto.splitlines(), 1):
         if titulo := re.match(r"##\s+(.*?)\s*$", linea):
             actual = titulo.group(1)
-        if (not define_globales or actual == "Reglas globales") and RE_EXCEPCION.search(linea):
+        if not globales_aparte and (not define_globales or actual == "Reglas globales") and RE_EXCEPCION.search(linea):
             violaciones.append({"repo": nombre, "regla": "excepcion-a-global", "linea": n,
                                 "detalle": "la regla global debe bajar de nivel, no exceptuarse"})
     return tipo.group(1) if tipo else None
@@ -258,14 +263,22 @@ def modo_completo(home, remoto, nombres=False):
     texto_home = leer_local(home)
     if texto_home is None:
         sys.exit(json.dumps({"valido": False, "error": f"no existe {home}/AGENTS.md"}))
-    globales = reglas_globales(texto_home)
+    archivo_globales = Path(home) / GLOBALES
+    texto_globales = archivo_globales.read_text(encoding="utf-8") if archivo_globales.is_file() else None
+    globales = (reglas_globales(texto_globales, todo=True) if texto_globales is not None
+                else reglas_globales(texto_home))
     if not globales:  # sin reglas que comparar, el modo completo no comprueba nada: falla en vez de decir que vale
-        sys.exit(json.dumps({"valido": False, "error": f"{home}/AGENTS.md no tiene la sección «Reglas globales»"}))
+        sys.exit(json.dumps({"valido": False, "error": f"{home} no tiene reglas globales: ni {GLOBALES} con reglas "
+                                                       "ni la sección «Reglas globales» en su AGENTS.md"}))
     nombre_home = Path(home).name
-    revisar_estructura(nombre_home, texto_home, violaciones)
+    revisar_estructura(nombre_home, texto_home, violaciones, globales_aparte=texto_globales is not None)
+    for n, linea in enumerate((texto_globales or "").splitlines(), 1):
+        if RE_EXCEPCION.search(linea):
+            violaciones.append({"repo": nombre_home, "regla": "excepcion-a-global", "archivo": GLOBALES, "linea": n,
+                                "detalle": "la regla global debe bajar de nivel, no exceptuarse"})
     datos = {nombre_home: cargar(home, None, False)} if nombres else {}
     otros = set()  # nombres que existen: el de cada puntero, aunque falte su copia, y las carpetas locales y de grupo
-    vistos, pendientes = {str(Path(home).resolve())}, list(punteros(texto_home))
+    vistos, pendientes = {str(Path(home).resolve())}, punteros(texto_home) + punteros(texto_globales or "")
     while pendientes:
         ruta, nombre = pendientes.pop(0)
         clave = nombre or ruta
