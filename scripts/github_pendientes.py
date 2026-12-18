@@ -33,8 +33,8 @@ fusiona: falla del lado seguro. Reanudar = cerrar el issue.
 Log público: en Actions, si el repo que lo ejecuta no es privado, solo imprime cuentas (sin repos, PR,
 ramas ni títulos). El barrido programado vive en mario-nucleo (privado) por eso.
 
-Repos: mario-nucleo y los punteros de su AGENTS.md, en cascada por los home repos (`punteros` de
-filtro_global.py). Cada AGENTS.md se lee por la API (rama principal): un clon local puede estar atrasado.
+Repos: mario-nucleo y los punteros de su AGENTS.md y de su REGLAS-GLOBALES.md, en cascada por los home repos
+(`punteros` de filtro_global.py). Cada AGENTS.md se lee por la API (rama principal): un clon local puede estar atrasado.
 
 Uso (token: GH_TOKEN, GITHUB_TOKEN o `gh auth token`; GH_TOKEN_<DUEÑO>, p. ej. GH_TOKEN_ESCALA_AGENCIA, manda
 en los repos de ese dueño: un token de GitHub App vale para una sola cuenta. Un token de App, ghs_, no ve los
@@ -212,7 +212,9 @@ def repos(filtro):
     texto = filtro.leer_remoto(HOME_REPO)
     if texto is None:
         raise Fallo(f"no se puede leer el AGENTS.md de {HOME_REPO}")
-    salida, pendientes = [HOME_REPO], list(filtro.punteros(texto))
+    # los punteros del núcleo viven en REGLAS-GLOBALES.md; los de los otros home repos, en su AGENTS.md
+    salida, pendientes = [HOME_REPO], filtro.punteros(texto) + filtro.punteros(
+        filtro.leer_remoto(HOME_REPO, filtro.GLOBALES) or "")
     while pendientes:
         _, nombre = pendientes.pop(0)
         if not nombre or nombre in salida:
