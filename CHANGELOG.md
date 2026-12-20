@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.24.3](https://github.com/mariomina/.github/compare/v1.24.2...v1.24.3) (2026-12-20)
+
+
+### Documentación
+
+* **contributing:** añadir permiso, quién fusiona, notas, ticket, copias y worktrees ([#123](https://github.com/mariomina/.github/issues/123)) ([d34bb06](https://github.com/mariomina/.github/commit/d34bb065e18c0ce811c438a30af401a29c14b42c))
+
 ## [1.24.2](https://github.com/mariomina/.github/compare/v1.24.1...v1.24.2) (2026-12-18)
 
 
