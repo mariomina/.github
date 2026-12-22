@@ -65,15 +65,20 @@ def acciones(estado):
 
 
 def recoger(nodos, token="t", plantilla=PLANTILLA, entorno=None, metricas=None, tp=None, proyectos=None, red=None,
-            workflows=()):
+            workflows=(), archivos=None):
     """(gp.recoger sin red, filtro_global simulado). `plantilla`: texto de 2-tarea.yml en GitHub, None si no
     existe o la excepción al leerla; `metricas`: la excepción de consultar_metricas; `tp`: el token que ve los
     Projects (token_proyectos); `proyectos`: {repo: issues como en repo()} que ve `tp`, o la excepción de esa
     consulta; `red`: lista donde se anota (consulta, token, repos) de cada consulta GraphQL; `workflows`: avisos
-    de workflows_desactivados."""
+    de workflows_desactivados; `archivos`: respuesta de `pulls/<n>/files`, o la excepción al leerla."""
     red = [] if red is None else red
 
     def http(metodo, url, token, cuerpo=None):
+        if url.endswith("/files"):
+            red.append((metodo, url, token))
+            if isinstance(archivos, Exception):
+                raise archivos
+            return archivos
         campos = re.findall(r'(\w+): repository\(owner: "([^"]+)", name: "([^"]+)"\)', cuerpo["query"])
         tipo = "principal" if "pullRequests" in cuerpo["query"] else "proyectos"
         red.append((tipo, token, [f"{o}/{n}" for _, o, n in campos]))
@@ -245,6 +250,86 @@ def cuerpo(**secciones):
     textos = dict(zip(CONTRATO, ("Arreglar X", "- [ ] pasa", "salida", "#12", "Ninguna")))
     textos.update({k.replace("_", " "): v for k, v in secciones.items()})
     return "\n\n".join(f"### {k}\n\n{v}" for k, v in textos.items() if v is not None)
+
+
+def correcciones(numero=1, ci="SUCCESS", **kw):
+    return pr(numero, "docs(correcciones): x", kw.pop("cabeza", "correcciones/pendientes"),
+              kw.pop("autor", "automatizador-m"), ci=ci, **kw)
+
+
+def fila(**cambios):
+    return dict.fromkeys(("fecha", "arnes", "repo", "error", "correcto", "regla", "clase", "issue"), "x") | cambios
+
+
+def diff(*lineas, **cambios):
+    patch = "\n".join(["@@ -1 +1,9 @@", " {}", *("+" + (l if isinstance(l, str) else json.dumps(l, ensure_ascii=False))
+                                                   for l in lineas)])
+    return {"filename": ".nucleo/correcciones.jsonl", "status": "modified", "additions": len(lineas),
+            "deletions": 0, "patch": patch} | cambios
+
+
+class Correcciones(unittest.TestCase):
+    """La PR de `registrar.py publicar` se fusiona sola únicamente si añade filas válidas al registro."""
+
+    def entrada(self, p, archivos=None, **kw):
+        estado, _ = recoger({"o/a": repo([p])}, archivos=archivos, **kw)
+        return estado["prs"][0]
+
+    def test_filas_validas_y_ci_en_verde_se_fusiona(self):
+        red = []
+        e = self.entrada(correcciones(), [diff(fila(), fila(quien="jardinero", regla_fecha="x", error="a\u2028b"))],
+                         red=red, entorno={"GH_TOKEN_O": "to"})
+        self.assertEqual((e["clase"], e["accion"]), ("correcciones", "fusionar"))
+        self.assertIn(("GET", f"{gp.API}/repos/o/a/pulls/1/files", "to"), red)
+
+    def test_un_registro_nuevo_tambien(self):
+        self.assertEqual(self.entrada(correcciones(), [diff(fila(), status="added")])["accion"], "fusionar")
+
+    def test_cualquier_otro_diff_espera_a_mario(self):
+        sin_campo = fila()
+        del sin_campo["clase"]
+        casos = {
+            "otro archivo": [diff(fila()), diff(fila(), filename="AGENTS.md")],
+            "solo otro archivo": [diff(fila(), filename=".nucleo/otro.jsonl")],
+            "ningún archivo": [],
+            "una línea borrada": [diff(fila(), deletions=1)],
+            "renombrado": [diff(fila(), status="renamed")],
+            "sin patch": [diff(fila(), patch=None)],
+            "patch incompleto": [diff(fila(), additions=2)],
+            "sin filas": [diff()],
+            "no es JSON": [diff(fila(), "{roto")],
+            "línea vacía": [diff(fila(), "")],
+            "no es un objeto": [diff("[]")],
+            "falta un campo": [diff(sin_campo)],
+            "sobra un campo": [diff(fila(otro="x"))],
+            "un campo no es texto": [diff(fila(error=1))],
+            "GitHub no responde": urllib.error.URLError("x"),
+        }
+        for nombre, archivos in casos.items():
+            with self.subTest(nombre):
+                e = self.entrada(correcciones(), archivos)
+                self.assertEqual(e["accion"], "decision")
+                self.assertIn("PR de correcciones: ", e["motivo"])
+
+    def test_sin_ci_en_verde_no_se_mira_el_diff_ni_se_fusiona(self):
+        for ci, accion in (("FAILURE", "decision"), ("PENDING", "esperar"), (None, "decision")):
+            with self.subTest(ci=ci):
+                red = []
+                e = self.entrada(correcciones(ci=ci), [diff(fila())], red=red)
+                self.assertEqual(e["accion"], accion)
+                self.assertFalse([r for r in red if r[0] == "GET"])
+
+    def test_otra_rama_autor_fork_o_borrador_es_trabajo(self):
+        for kw in ({"cabeza": "correcciones/otra"}, {"autor": "mario"}, {"autor": "github-actions"}, {"fork": True},
+                   {"borrador": True}):
+            with self.subTest(**kw):
+                e = self.entrada(correcciones(**kw), [diff(fila())])
+                self.assertEqual(e["clase"], "trabajo")
+                self.assertNotEqual(e["accion"], "fusionar")
+
+    def test_sin_comprobar_el_diff_nunca_dice_fusionar(self):
+        self.assertEqual(acciones(gp.analizar({"o/a": repo([correcciones()])}, [], AHORA)),
+                         {("o/a", 1): ("correcciones", "decision")})
 
 
 class Contrato(unittest.TestCase):
