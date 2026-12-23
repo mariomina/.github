@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.25.0](https://github.com/mariomina/.github/compare/v1.24.3...v1.25.0) (2026-12-23)
+
+
+### Novedades
+
+* **github_pendientes:** fusionar solas las PR de correcciones ([#125](https://github.com/mariomina/.github/issues/125)) ([d70750d](https://github.com/mariomina/.github/commit/d70750d4fa6a877cd6297995f6f93944f4bc83ba))
+
 ## [1.24.3](https://github.com/mariomina/.github/compare/v1.24.2...v1.24.3) (2026-12-20)
 
 
