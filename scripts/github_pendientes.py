@@ -6,6 +6,8 @@ Decisiones de Mario (mariomina/mario-2-cerebro#280):
     el job reutilizable con el token de la GitHub App automatizador-m (antes mariomina-automatizacion; el CI corre en la PR y el merge
     dispara la versión); si su CI acaba después, la fusiona `--fusionar`. CI rojo o sin CI tras 10 min: espera
     la decisión de Mario.
+  - PR de correcciones (la abre `registrar.py publicar` de mario-nucleo): se fusiona sola con CI en verde y solo si
+    añade filas válidas a `.nucleo/correcciones.jsonl` y no toca nada más; si no, espera la decisión de Mario.
   - Dependabot: espera el veredicto de un verificador y el permiso de Mario, como una PR de trabajo (pstack:
     el CI en verde solo no autoriza una fusión; decisión de Mario en mariomina/mario-home#134). La tabla dice
     si es de parche, menor o mayor (título sin semver o versión 0.x: mayor).
@@ -101,6 +103,11 @@ SIN_CI = timedelta(minutes=2)            # sin ningún check tras este tiempo: l
 SONDEO = 15                              # segundos entre lecturas del CI
 # GITHUB_TOKEN o la GitHub App `automatizador-m` (#28), también con su nombre anterior (mariomina/mario-home#238)
 AUTORES_VERSION = {"github-actions", "automatizador-m", "mariomina-automatizacion"}
+# PR de correcciones: la rama la escribe `automejora/registrar.py publicar` de mario-nucleo, y los campos son los suyos.
+RAMA_CORRECCIONES = "correcciones/pendientes"
+REGISTRO_CORRECCIONES = ".nucleo/correcciones.jsonl"
+CAMPOS_CORRECCION = {"fecha", "arnes", "repo", "error", "correcto", "regla", "clase", "issue"}
+CAMPOS_OPCIONALES = {"quien", "regla_fecha"}
 # Checks del head con su fecha: GraphQL no quita los duplicados de un mismo head (`edited`, `reopened`, re-runs).
 ROLLUP = """statusCheckRollup { state contexts(first: 100) { totalCount nodes { __typename
       ... on CheckRun { name status conclusion startedAt checkSuite { workflowRun { event workflow { name } } } }
@@ -291,6 +298,11 @@ def _es_version(pr):
             and pr.get("isCrossRepository") is False)
 
 
+def _es_correcciones(pr):
+    return (pr.get("headRefName") == RAMA_CORRECCIONES and _autor(pr) == "automatizador-m"
+            and pr.get("isCrossRepository") is False and not pr.get("isDraft"))
+
+
 def _es_dependabot(pr):
     return _autor(pr) == "dependabot" and pr.get("isCrossRepository") is False
 
@@ -337,15 +349,17 @@ def clasificar_pr(repo, pr, ahora):
     ci = estado_ci((((pr.get("commits") or {}).get("nodes") or [{}])[0].get("commit") or {}).get("statusCheckRollup"))
     e = {"repo": repo, "numero": pr["number"], "titulo": pr["title"], "url": pr.get("url"),
          "sha": pr.get("headRefOid"), "ci": ci, "creada": pr.get("createdAt")}
-    if _es_version(pr):
+    if _es_version(pr) or _es_correcciones(pr):
         quieta = ahora - _fecha(pr.get("updatedAt") or pr["createdAt"])
-        e["clase"] = "version"
+        e["clase"], nombre = ("version", "PR de versión") if _es_version(pr) else ("correcciones", "PR de correcciones")
         if ci == "SUCCESS":
             e.update(accion="fusionar", motivo="CI en verde")
         elif ci in ("PENDING", "EXPECTED") or (not ci and quieta < VERSION_SIN_CI):
             e.update(accion="esperar", motivo="CI en curso")
         else:
-            e.update(accion="decision", motivo="PR de versión con CI rojo" if ci else "PR de versión sin CI")
+            e.update(accion="decision", motivo=f"{nombre} con CI rojo" if ci else f"{nombre} sin CI")
+        if e["clase"] == "correcciones" and e["accion"] == "fusionar":  # `recoger` lee el diff y la deja pasar
+            e.update(accion="decision", motivo="PR de correcciones sin comprobar")
     elif _es_dependabot(pr):
         s = salto(pr["title"])
         e["clase"] = f"dependabot-{s}"
@@ -503,6 +517,45 @@ def workflows_desactivados(nombres, token):
     return avisos
 
 
+def reparo_correcciones(archivos):
+    """Por qué una PR de correcciones no se fusiona sola, o None. `archivos`: respuesta de `pulls/<n>/files`."""
+    if [a.get("filename") for a in archivos] != [REGISTRO_CORRECCIONES]:
+        return f"toca algo más que {REGISTRO_CORRECCIONES}"
+    archivo = archivos[0]
+    if archivo.get("status") not in ("added", "modified") or archivo.get("deletions") != 0:
+        return "cambia o borra líneas del registro"
+    # Solo por \n: el JSON del registro puede llevar U+2028, que splitlines() cortaría.
+    nuevas = [l[1:] for l in (archivo.get("patch") or "").split("\n") if l.startswith("+")]
+    if not nuevas or len(nuevas) != archivo.get("additions"):
+        return "GitHub no da el diff completo"
+    for linea in nuevas:
+        try:
+            fila = json.loads(linea)
+        except ValueError:
+            return "una línea nueva no es JSON"
+        if (not isinstance(fila, dict) or not CAMPOS_CORRECCION <= fila.keys() <= CAMPOS_CORRECCION | CAMPOS_OPCIONALES
+                or not all(isinstance(v, str) for v in fila.values())):
+            return "una línea nueva no tiene los campos del registro"
+    return None
+
+
+def comprobar_correcciones(prs, token):
+    """Pasa a `fusionar` las PR de correcciones con CI en verde cuyo diff cumple. Si el head cambia después, el `sha`
+    de `fusionar` la para."""
+    for e in prs:
+        if e["clase"] != "correcciones" or e["ci"] != "SUCCESS":
+            continue
+        try:
+            reparo = reparo_correcciones(http("GET", f"{API}/repos/{e['repo']}/pulls/{e['numero']}/files",
+                                              token_de(e["repo"], token)))
+        except (OSError, ValueError) as x:
+            reparo = f"no se pudo leer su diff ({type(x).__name__})"
+        if reparo:
+            e["motivo"] = f"PR de correcciones: {reparo}"
+        else:
+            e.update(accion="fusionar", motivo="CI en verde y solo añade filas válidas")
+
+
 def recoger(token, ahora=None):
     os.environ["GH_TOKEN"] = token  # filtro_global.leer_remoto lo lee del entorno
     filtro = cargar_filtro()
@@ -539,6 +592,7 @@ def recoger(token, ahora=None):
     if not etiquetas:
         errores.append({"repo": "contrato", "detalle": f"{'/'.join(PLANTILLA_TAREA)}: {motivo}"[:160]})
     estado = analizar(nodos, errores, ahora or datetime.now(timezone.utc), ciegos, etiquetas)
+    comprobar_correcciones(estado["prs"], token)
     estado["avisos"] = sorted(workflows_desactivados(nombres, token) + estado["avisos"], key=rojo_primero)
     try:
         estado["freno"] = freno(token)
