@@ -10,8 +10,8 @@
 # Los pasos de consistencia, de citas y de secretos leen los archivos de la PR por la API con el mismo token: no necesitan
 # historia en el checkout (consistencia lo lee para comprobar que una ruta citada existe; citas, para leer el párrafo entero).
 # Pasos, en orden: título convencional, contrato de PR (`## Why`, `## What changed`, `## Verification`), consistencia
-# (nombres viejos y rutas inexistentes en las líneas que añade la PR), citas (en los `.md`, toda cita de una fuente que
-# toca la PR lleva un enlace al punto exacto), AGENTS.md, secretos, reglas resolubles
+# (nombres viejos y rutas inexistentes en las líneas que añade la PR), citas (en los `.md`, toda cita de una fuente o
+# línea de código que toca la PR lleva un enlace al punto exacto; se apaga con `citas: "false"`), AGENTS.md, secretos, reglas resolubles
 # (las `regla` de tipo check de las filas que la PR añade a `.nucleo/correcciones.jsonl`), conflictos, lint y Python.
 # Cada paso corre aunque falle el anterior: un título mal escrito no oculta el resultado de los tests.
 # Dos interruptores distintos: el lint depende de que el repo tenga configuración de ruff (`lint-config` o
@@ -39,7 +39,7 @@ inputs:
     description: Fallar ante un nombre viejo (scripts/nombres_viejos.txt) o una ruta inexistente en las líneas que añade la PR
     default: "true"
   citas:
-    description: Fallar ante una cita de una fuente sin enlace, o con uno que no abre el punto exacto, en los `.md` de la PR
+    description: Fallar ante una cita de una fuente o una línea de código sin enlace, o con uno que no abre el punto exacto, en los `.md` de la PR
     default: "true"
   agents-md:
     description: Comprobar el AGENTS.md con el filtro global (modo repo)

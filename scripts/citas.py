@@ -1,8 +1,11 @@
 """Citas de una PR: toda cita de una fuente lleva dentro del texto un enlace que abre el punto exacto citado.
 
+El fin es que quien lee vaya en un clic de lo afirmado a su fuente. No juzga si la fuente respalda lo afirmado.
+
 Mira los `.md` de la PR y falla solo por las citas que tocan una línea añadida: un repo con historia no se rompe.
 
-Qué cuenta como cita. Texto literal de 5 palabras o más, atribuido a una fuente que se puede abrir. Las dos cosas a la vez:
+Qué cuenta como cita. Una de dos: una línea de código nombrada en el texto (`ruta/archivo.py:12`, `archivo.py#L12`), sola
+entre acentos graves o sin ellos; o texto literal de 5 palabras o más, atribuido a una fuente que se puede abrir, que cumple a la vez:
 1. Es literal: va entre «», “” o "", o en un bloque `>`.
 2. El propio texto lo atribuye a una fuente, de una de estas formas:
    - un verbo o un «según» justo antes: `La guía de X dice: «…»`, `Según docs/a.md, «…»`;
@@ -18,10 +21,12 @@ Ante la duda no se marca: `«…» (X)` sin nada que lo presente se deja pasar.
 
 Qué enlace abre el punto exacto:
 - web: `#:~:text=…`;
-- GitHub: un archivo con commit de 40 y líneas (`/blob/<commit>/ruta#L3-L5`), o el ancla de un comentario o de un diff;
+- GitHub: un archivo con commit de 40 y líneas (`/blob/<commit>/ruta#L3-L5`), o el ancla de un comentario o de un diff. Un
+  `.md` se ve compuesto y ahí `#L3` no lleva a ningún sitio: `ruta.md?plain=1#L3` o `ruta.md#encabezado`;
 - PDF: `#page=N`;
-- archivo local: ruta con `#encabezado`, `#L3` o `:3`. Absoluta, o relativa si está en el mismo repo (en un `.md` publicado
-  la absoluta solo abre en una máquina).
+- archivo local: ruta con `#L3`, `:3` o `#encabezado`; `:3-5` no, que Orca lo toma por el nombre del archivo. Relativa si está
+  en el mismo repo (la absoluta solo abre en una máquina): se comprueba que el archivo, la línea o el encabezado existen, y
+  un `.md` se trata como en GitHub.
 
 Falla con `::error file=<archivo>,line=<n>::<motivo>` y sale con 1.
 Uso en CI: GH_TOKEN=… GITHUB_REPOSITORY=dueño/repo python3 -I scripts/citas.py <número de PR>
@@ -34,7 +39,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 AQUI = Path(__file__).resolve().parent
 PALABRAS = 5
@@ -85,7 +90,16 @@ RE_CLASE = re.compile(
     r"report|blog|especificación|specification|spec|estándar|standard|RFC(?:\s?\d+)?|PRD|README|"
     r"tesis|whitepaper)\b", re.I)
 
+# --- Qué es una línea de código ---
+_REF = (
+    r"[~\w./@+-]*\w\.(?:py|jsx?|tsx?|mjs|cjs|sh|ya?ml|json|toml|md|html|s?css|sql|go|rs|rb|java|php|cfg|ini|txt)"
+    r"(?::[1-9]\d*(?:-\d+)?|#L\d+(?:-L\d+)?)(?:,\s?\d+(?:-\d+)?)*")
+RE_REF = re.compile(rf"(?<![\w/@:.~+-]){_REF}(?![\w:/]|\.\w)")
+RE_REF_EN_CODIGO = re.compile(rf"(`+)\s?{_REF}\s?\1(?!`)")
+RE_REF_DE_EJEMPLO = re.compile(r"(?:^|/)(?:archivo|fichero|file|ruta|path|ejemplo|example|foo|x)\.\w+[:#]", re.I)
+
 # --- Qué enlace abre el punto exacto ---
+RE_COMPUESTO = re.compile(r"\.(?:md|markdown|rst|adoc)$", re.I)  # GitHub lo enseña compuesto, sin líneas
 RE_COMMIT = re.compile(r"^/[^/]+/[^/]+/(?:blob|blame)/[0-9a-f]{40}/.+", re.I)
 RE_LINEAS = re.compile(r"^L\d+(?:C\d+)?(?:-L\d+(?:C\d+)?)?$")
 RE_ANCLA_GITHUB = re.compile(r"^(?:issuecomment-|discussioncomment-|discussion_r|issue-|pullrequestreview-|diff-|commitcomment-|r)\w*\d")
@@ -101,8 +115,52 @@ def hermano(nombre):
     return modulo
 
 
-def exacto(destino):
-    """¿El enlace abre el punto exacto? Mira la forma del enlace; no abre la página."""
+def ancla_en_github(ruta, consulta, ancla):
+    """¿Lleva esa ancla a un punto del archivo en GitHub? Un `.md` compuesto tiene encabezados; con `plain=1`, líneas."""
+    lineas = bool(RE_LINEAS.match(ancla))
+    if RE_COMPUESTO.search(ruta) and "/blame/" not in ruta:
+        return bool(ancla) and lineas == ("plain=1" in consulta.split("&"))
+    return lineas
+
+
+def encabezados(texto):
+    """Las anclas que GitHub da a un `.md`: las de sus encabezados y las puestas a mano con `id` o `name`."""
+    texto = re.sub(r"(?ms)^\s*(`{3,}|~{3,}).*?^\s*\1", "", texto)
+    anclas, veces = set(re.findall(r"<\w+[^>]*\s(?:id|name)=[\"']([^\"']+)", texto)), {}
+    for titulo in re.findall(r"^ {0,3}#{1,6}\s+(.+?)\s*#*\s*$", texto, re.M) + re.findall(r"^(\S.*)\n(?:=+|-+)\s*$", texto, re.M):
+        titulo = re.sub(r"\]\([^)]*\)", "", titulo)
+        base = re.sub(r"\s", "-", re.sub(r"[^\w\s-]", "", titulo.strip().lower()))
+        n = veces.get(base, 0)
+        veces[base] = n + 1
+        anclas.add(f"{base}-{n}" if n else base)
+    return {a.lower() for a in anclas}
+
+
+def abre_en_el_repo(destino, carpeta, raiz):
+    """¿Existe lo que abre un enlace relativo? El archivo, y en él la línea o el encabezado."""
+    ruta, _, ancla = destino.partition("#")
+    ruta, _, consulta = ruta.partition("?")
+    if m := re.search(r"^(.*?[^:]):(\d+)(?::\d+)?$", ruta):
+        ruta, ancla = m.group(1), f"L{m.group(2)}"
+    ruta, ancla = unquote(ruta), unquote(ancla)
+    archivo = raiz / ruta.lstrip("/") if ruta.startswith("/") else carpeta / ruta
+    try:
+        texto = archivo.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        return True  # un PDF: la página ya está en la forma
+    except OSError:
+        return False
+    if not RE_LINEAS.match(ancla):
+        return not RE_COMPUESTO.search(ruta) or ancla.lower() in encabezados(texto)
+    if RE_COMPUESTO.search(ruta) and "plain=1" not in consulta.split("&"):
+        return False
+    return 1 <= max(int(n) for n in re.findall(r"L(\d+)", ancla)) <= len(texto.splitlines())
+
+
+def exacto(destino, carpeta=None, raiz=None):
+    """¿El enlace abre el punto exacto? Mira su forma; si es relativo y se sabe desde dónde (`carpeta`), también que exista."""
+    if destino.startswith("[["):
+        return "#" in destino
     if re.match(r"(?i)https?://", destino):
         partes = urlsplit(destino)
         ancla, host = partes.fragment, (partes.hostname or "").lower()
@@ -113,7 +171,7 @@ def exacto(destino):
             return True
         if host in ("github.com", "www.github.com"):
             if re.match(r"^/[^/]+/[^/]+/(?:blob|blame|tree|raw)/", partes.path):
-                return bool(RE_COMMIT.match(partes.path) and RE_LINEAS.match(ancla))
+                return bool(RE_COMMIT.match(partes.path) and ancla_en_github(partes.path, partes.query, ancla))
             return bool(RE_ANCLA_GITHUB.match(ancla))
         return False
     ruta = re.sub(r"(?i)^file://", "", destino)
@@ -122,7 +180,9 @@ def exacto(destino):
     ruta, _, ancla = ruta.partition("#")
     if ruta.lower().endswith(".pdf"):
         return bool(RE_PAGINA.search(ancla))
-    return bool(ancla or re.search(r"[^:]:\d+(?:[-:]\d+)?$", ruta))
+    if not ancla and not re.search(r"[^:]:\d+(?::\d+)?$", ruta):
+        return False
+    return carpeta is None or not ruta or destino.startswith(("/", "file:")) or abre_en_el_repo(destino, carpeta, raiz)
 
 
 def tapar(texto, patron, grupo=0):
@@ -139,7 +199,7 @@ def enlaces(texto, definiciones):
     visible = tapar(texto, RE_CODIGO)
     salida = [m.group(1) or m.group(2) for m in RE_ENLACE.finditer(visible)]
     salida += [definiciones[k] for m in RE_REFERENCIA.finditer(visible) if (k := m.group(1).lower()) in definiciones]
-    salida += [m.group(1) for m in RE_WIKI.finditer(visible)]
+    salida += ["[[" + m.group(1) for m in RE_WIKI.finditer(visible)]
     return salida + [u.rstrip(".,;:!?*_'") for u in RE_URL.findall(tapar(visible, RE_ENLACE))]
 
 
@@ -243,9 +303,19 @@ def solo_prosa(texto):
     return texto
 
 
-def juzgar(zona, definiciones):
+def lineas_de_codigo(texto):
+    """Las líneas de código nombradas en un párrafo: `(inicio, fin, inicio de la zona, fin de la zona, referencia)`."""
+    sueltas = [m for m in RE_REF_EN_CODIGO.finditer(tapar(tapar(texto, RE_ENLACE), RE_URL))]
+    sueltas += [m for m in RE_REF.finditer(solo_prosa(texto))]
+    cortes = [0] + [m.end() for m in RE_FIN_DE_FRASE.finditer(solo_prosa(texto))] + [len(texto)]
+    for m in sorted(sueltas, key=lambda m: m.start()):
+        if not RE_REF_DE_EJEMPLO.search(m.group().strip("` ")):
+            yield *m.span(), max(c for c in cortes if c <= m.start()), min(c for c in cortes if c >= m.end()), m.group()
+
+
+def juzgar(zona, definiciones, carpeta=None, raiz=None):
     destinos = enlaces(zona, definiciones)
-    if any(exacto(d) for d in destinos):
+    if any(exacto(d, carpeta, raiz) for d in destinos):
         return None
     return SIN_ANCLA if destinos else SIN_ENLACE
 
@@ -285,8 +355,10 @@ def citas_en_prosa(texto, definiciones):
             yield ini, fin, frase, fin_frase, m.group()
 
 
-def citas_mal(texto):
-    """Las citas de un `.md` que no llevan un enlace al punto exacto: `(líneas de la zona, línea, motivo, cita)`."""
+def citas_mal(texto, carpeta=None, raiz=None):
+    """Las citas de un `.md` que no llevan un enlace al punto exacto: `(líneas de la zona, línea, motivo, cita)`.
+
+    Con `carpeta` (la del `.md`) y `raiz` (la del repo), un enlace relativo tiene además que existir."""
     definiciones = {m.group(1).lower(): m.group(2) for m in RE_DEFINICION.finditer(texto)}
     malas, trozos = [], parrafos(texto)
     for i, (bloque, lineas) in enumerate(trozos):
@@ -307,7 +379,7 @@ def citas_mal(texto):
                     zona = previo[corte:] + "\n" + "\n".join(x for _, x in lineas)
                     n_zona = [n for n, _ in intro[1]] + n_zona
             if zona is not None:
-                if larga(citado) and (motivo := juzgar(zona, definiciones)):
+                if larga(citado) and (motivo := juzgar(zona, definiciones, carpeta, raiz)):
                     malas.append((n_zona, cuerpo[0][0], motivo, citado))
                 continue
         junto = "\n".join(x for _, x in lineas)
@@ -315,8 +387,12 @@ def citas_mal(texto):
         def linea_de(pos, junto=junto, lineas=lineas):
             return lineas[min(junto.count("\n", 0, pos), len(lineas) - 1)][0]
 
-        for ini, fin, desde, hasta, cita in citas_en_prosa(junto, definiciones):
-            if motivo := juzgar(junto[desde:hasta], definiciones):
+        marcadas = []
+        for ini, fin, desde, hasta, cita in [*citas_en_prosa(junto, definiciones), *lineas_de_codigo(junto)]:
+            if any(a <= ini < b for a, b in marcadas):
+                continue  # la frase ya tiene su error
+            if motivo := juzgar(junto[desde:hasta], definiciones, carpeta, raiz):
+                marcadas.append((desde, hasta))
                 malas.append((list(range(linea_de(desde), linea_de(max(hasta - 1, fin - 1)) + 1)), linea_de(ini), motivo, cita))
     return malas
 
@@ -351,7 +427,7 @@ def revisar(archivos, raiz):
         lineas = texto.split("\n")
         # El checkout de una PR es la fusión con la base: sus números de línea pueden no ser los del head. Casa por texto.
         numeros = {} if añadidas is None else {t.rstrip("\r"): n for n, t in sorted(añadidas.items(), reverse=True) if t.strip()}
-        for zona, n, motivo, cita in citas_mal(texto):
+        for zona, n, motivo, cita in citas_mal(texto, (raiz / archivo).parent, raiz):
             if añadidas is not None:
                 tocadas = [numeros[t] for k in [n, *zona] if (t := lineas[k - 1].rstrip("\r")) in numeros]
                 if not tocadas:
@@ -381,7 +457,7 @@ def main(argv):
         print(f"::error file={archivo},line={n}::Citas: {motivo}")
     if errores:
         print("El enlace va dentro del texto y abre el punto exacto: web `#:~:text=…`, GitHub `/blob/<commit>/ruta#L3-L5`, "
-              "PDF `#page=N`, archivo local `ruta#encabezado` o `ruta#L3`.")
+              "PDF `#page=N`, archivo local `ruta#L3`. En un `.md`, `ruta.md?plain=1#L3` o `ruta.md#encabezado`.")
     else:
         print(f"Citas: todas las citas revisadas abren el punto exacto ({sum(f.lower().endswith('.md') for f in archivos)} .md)")
     return 1 if errores else 0

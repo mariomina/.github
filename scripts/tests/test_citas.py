@@ -33,12 +33,15 @@ class CitasBuenas(unittest.TestCase):
             f"La guía dice [{CITA}]({WEB_BUENA}).",
             f"La guía dice {CITA}, como se lee en [límites]({WEB_BUENA}).",
             f"{CITA} (Fuente: [guía]({WEB_BUENA}))",
-            f"El [README]({GITHUB}{COMMIT}/README.md#L3-L5) dice: {CITA}.",
+            f"El [script]({GITHUB}{COMMIT}/a.py#L3-L5) dice: {CITA}.",
+            f"El [README]({GITHUB}{COMMIT}/README.md#límites) dice: {CITA}.",
+            f"El [README]({GITHUB}{COMMIT}/README.md?plain=1#L3-L5) dice: {CITA}.",
             f"El [README]({GITHUB}{COMMIT}/README.md?plain=1#L3) dice: {CITA}.",
             f"El informe de la PR dice: {CITA} ([comentario](https://github.com/d/r/pull/9#issuecomment-123)).",
             f"El [paper](https://ejemplo.com/a.pdf#page=4) dice: {CITA}.",
             f"El [paper](https://arxiv.org/pdf/2401.1#page=4) dice: {CITA}.",
             f"La [regla](/home/m/repo/REGLAS.md#fuente) dice: {CITA}.",
+            f"La [regla](/home/m/repo/REGLAS.md#L10-L12) dice: {CITA}.",
             f"La [regla](/home/m/repo/REGLAS.md:10) de docs/a.md dice: {CITA}.",
             f"[docs/a.md](../docs/a.md#limites) dice: {CITA}.",
             f"[docs/a.md](../docs/a.md#L10) dice: {CITA}.",
@@ -78,9 +81,10 @@ class CitasMalas(unittest.TestCase):
     def test_enlace_que_no_abre_el_punto_exacto(self):
         for destino in (
             WEB, WEB + "#seccion", WEB + "#:~:text", WEB + "#:~:text=",
-            f"{GITHUB}main/README.md#L3", f"{GITHUB}{COMMIT}/README.md", f"{GITHUB}48a9a51/README.md#L3",
+            f"{GITHUB}main/README.md?plain=1#L3", f"{GITHUB}{COMMIT}/README.md", f"{GITHUB}48a9a51/README.md?plain=1#L3",
+            f"{GITHUB}{COMMIT}/README.md#L3", f"{GITHUB}{COMMIT}/README.md?plain=1#fuente", f"{GITHUB}{COMMIT}/a.py#main",
             "https://github.com/d/r/pull/9", "https://ejemplo.com/a.pdf", "https://ejemplo.com/a.pdf#page=",
-            "/home/m/repo/REGLAS.md", "../docs/a.md", "~/repo/REGLAS.md#fuente",
+            "/home/m/repo/REGLAS.md", "../docs/a.md", "~/repo/REGLAS.md#fuente", "/home/m/repo/REGLAS.md:3-5",
         ):
             with self.subTest(destino):
                 self.assertEqual(motivos(f"La [guía]({destino}) dice: {CITA}."), [citas.SIN_ANCLA])
@@ -88,6 +92,43 @@ class CitasMalas(unittest.TestCase):
     def test_linea_de_la_cita(self):
         [(zona, n, _, _)] = citas.citas_mal(f"Uno.\n\nLa guía de límites\ndice: {CITA}.\nFin.")
         self.assertEqual((zona, n), ([3, 4], 4))
+
+
+class LineasDeCodigo(unittest.TestCase):
+    PY = f"{GITHUB}{COMMIT}/a/subir.py#L12"
+
+    def test_pasan(self):
+        for texto in (
+            f"Reintenta cinco veces ([`a/subir.py:12`]({self.PY})).",
+            f"Reintenta cinco veces: `subir.py:12` ([ver]({self.PY})).",
+            "Reintenta cinco veces ([subir.py:12](/home/m/repo/a/subir.py#L12)).",
+        ):
+            with self.subTest(texto):
+                self.assertEqual(motivos(texto), [])
+
+    def test_fallan(self):
+        for texto, motivo in (
+            ("Reintenta cinco veces (`a/subir.py:12`).", citas.SIN_ENLACE),
+            ("Reintenta cinco veces (a/subir.py:12-14).", citas.SIN_ENLACE),
+            ("Reintenta cinco veces (`subir.py:12,40`) y sale.", citas.SIN_ENLACE),
+            ("Lo hace `subir.py#L12`.", citas.SIN_ENLACE),
+            (f"Lo hace `subir.py:12`. Ver [subir.py]({self.PY}).", citas.SIN_ENLACE),
+            (f"Lo hace [`subir.py`]({GITHUB}main/a/subir.py), en `subir.py:12`.", citas.SIN_ANCLA),
+        ):
+            with self.subTest(texto):
+                self.assertEqual(motivos(texto), [motivo])
+
+    def test_no_son_una_linea_de_codigo(self):
+        for texto in (
+            "Edita `a/subir.py` y `b.md`.",
+            "La salida es `subir.py:12: error de sintaxis`.",
+            "Se escribe `ruta/archivo.py:12`.",
+            "Corre `python3 subir.py:12`.",
+            "Abre http://localhost:3000 a las 10:30, versión 2.0:1.",
+            "```\nsubir.py:12\n```",
+        ):
+            with self.subTest(texto):
+                self.assertEqual(motivos(texto), [])
 
 
 class NoSonCitas(unittest.TestCase):
@@ -146,6 +187,20 @@ class Revisar(unittest.TestCase):
         mala = f"La guía de límites dice: {CITA}."
         self.escribir("a.md", f"Añadido en main.\n\n{mala}\n")
         self.assertEqual([n for _, n, _ in citas.revisar({"a.md": {1: mala}}, self.raiz)], [1])
+
+    def test_un_enlace_relativo_tiene_que_existir(self):
+        self.escribir("docs/a.md", "# Uno\n\n## Los límites, hoy\n\nTexto.\n")
+        self.escribir("src/b.py", "a = 1\nb = 2\n")
+        self.escribir("docs/p.pdf", "x")
+        for destino, bien in (
+            ("a.md#los-límites-hoy", True), ("a.md#los-l%C3%ADmites-hoy", True), ("a.md?plain=1#L5", True), ("../src/b.py#L1-L2", True),
+            ("/docs/a.md#uno", None), ("../src/b.py:2", True), ("p.pdf#page=2", True),
+            ("a.md#otra-cosa", False), ("a.md#L5", False), ("a.md?plain=1#L9", False), ("../src/b.py#L3", False), ("no-existe.md#uno", False),
+        ):
+            with self.subTest(destino):
+                self.escribir("docs/n.md", f"La [guía]({destino}) dice: {CITA}.\n")
+                errores = citas.revisar({"docs/n.md": None}, self.raiz)
+                self.assertEqual(not errores, bien is not False)
 
     def test_no_mira_changelog_ni_terceros_ni_otros_archivos(self):
         mala = f"La guía de límites dice: {CITA}.\n"
