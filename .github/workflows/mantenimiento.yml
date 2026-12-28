@@ -1,0 +1,57 @@
+# Barrido de mantenimiento de un solo repo: el que lo llama. Fusiona las PR de versión que se quedaron en verde sin
+# fusionar (scripts/github_pendientes.py --fusionar) y lista lo demás. No lee mario-nucleo: el token de la App vale
+# solo para este repo, y el freno es un issue «FRENO: …» abierto en él.
+# El barrido de todos los repos sigue en `mario-nucleo/.github/workflows/mantenimiento.yml`, que no usa este archivo.
+name: mantenimiento
+
+on:
+  workflow_call:
+    secrets:
+      APP_PRIVATE_KEY:
+        description: Clave privada de la GitHub App automatizador-m
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  barrido:
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    env:
+      HAY_APP: ${{ secrets.APP_PRIVATE_KEY != '' }}
+    steps:
+      - name: Aviso sin la App
+        if: env.HAY_APP != 'true'
+        run: echo "::warning::Sin APP_PRIVATE_KEY no hay barrido - las PR de versión atascadas esperan a una persona"
+      # Sin `owner` ni `repositories`, el token vale solo para el repo que llama. El client ID no es secreto.
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: app
+        if: env.HAY_APP == 'true'
+        with:
+          client-id: Iv23lip8pbiVdk2GlCTs
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-issues: read
+          permission-checks: read
+          permission-statuses: read
+          permission-actions: read
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.HAY_APP == 'true'
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}  # no main (mariomina/mario-home#38)
+          path: .mantenimiento
+          sparse-checkout: |
+            scripts/github_pendientes.py
+            scripts/filtro_global.py
+            scripts/prioridad.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Fusionar lo que se fusiona solo y listar lo demás
+        if: env.HAY_APP == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          FRENO_REPO: ${{ github.repository }}
+        run: python3 -I .mantenimiento/scripts/github_pendientes.py --fusionar --repo "$GITHUB_REPOSITORY"
