@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.26.0](https://github.com/mariomina/.github/compare/v1.25.0...v1.26.0) (2026-12-28)
+
+
+### Novedades
+
+* **citas:** exigir en los .md un enlace al punto exacto en cada cita ([#127](https://github.com/mariomina/.github/issues/127)) ([48a2b24](https://github.com/mariomina/.github/commit/48a2b24d9c1e0a3682bcb7987c5fc3d4c01fc72e))
+
 ## [1.25.0](https://github.com/mariomina/.github/compare/v1.24.3...v1.25.0) (2026-12-23)
 
 
