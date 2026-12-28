@@ -30,6 +30,7 @@ PASOS = {
     "Título convencional": "título convencional",
     "Contrato de PR (Why, What changed, Verification)": "contrato de PR",
     "Consistencia (nombres viejos y rutas)": "consistencia",
+    "Citas (enlace al punto exacto)": "citas",
     "AGENTS.md (filtro global, modo repo)": "AGENTS.md",
     "Secretos (gitleaks, líneas que añade la PR)": "secretos",
     "Reglas resolubles (filas que añade la PR)": "reglas resolubles",

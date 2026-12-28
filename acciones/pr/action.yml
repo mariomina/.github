@@ -7,16 +7,17 @@
 #       agents-md: "false"   # si el filtro global ya comprueba el AGENTS.md del repo (mario-nucleo)
 # El contrato de PR lee el cuerpo del evento: para que se repita al editar el cuerpo, el `on: pull_request` del
 # llamador incluye `types: [opened, edited, synchronize, reopened]`.
-# Los pasos de consistencia y de secretos leen los archivos de la PR por la API con el mismo token: no necesitan historia en el checkout (consistencia sí lee el checkout
-# para comprobar que una ruta citada existe).
+# Los pasos de consistencia, de citas y de secretos leen los archivos de la PR por la API con el mismo token: no necesitan
+# historia en el checkout (consistencia lo lee para comprobar que una ruta citada existe; citas, para leer el párrafo entero).
 # Pasos, en orden: título convencional, contrato de PR (`## Why`, `## What changed`, `## Verification`), consistencia
-# (nombres viejos y rutas inexistentes en las líneas que añade la PR), AGENTS.md, secretos, reglas resolubles
+# (nombres viejos y rutas inexistentes en las líneas que añade la PR), citas (en los `.md`, toda cita de una fuente que
+# toca la PR lleva un enlace al punto exacto), AGENTS.md, secretos, reglas resolubles
 # (las `regla` de tipo check de las filas que la PR añade a `.nucleo/correcciones.jsonl`), conflictos, lint y Python.
 # Cada paso corre aunque falle el anterior: un título mal escrito no oculta el resultado de los tests.
 # Dos interruptores distintos: el lint depende de que el repo tenga configuración de ruff (`lint-config` o
 # descubierta); `uv sync` y `pytest` siguen dependiendo de `pyproject.toml`.
 name: pr
-description: Título convencional, contrato de PR, consistencia, estructura de AGENTS.md, secretos, reglas resolubles, lint (ruff) y CI de Python (uv) en un solo job.
+description: Título convencional, contrato de PR, consistencia, citas con enlace, estructura de AGENTS.md, secretos, reglas resolubles, lint (ruff) y CI de Python (uv) en un solo job.
 
 inputs:
   token:
@@ -36,6 +37,9 @@ inputs:
     default: "release-please--branches--"
   consistencia:
     description: Fallar ante un nombre viejo (scripts/nombres_viejos.txt) o una ruta inexistente en las líneas que añade la PR
+    default: "true"
+  citas:
+    description: Fallar ante una cita de una fuente sin enlace, o con uno que no abre el punto exacto, en los `.md` de la PR
     default: "true"
   agents-md:
     description: Comprobar el AGENTS.md con el filtro global (modo repo)
@@ -102,6 +106,13 @@ runs:
         GH_TOKEN: ${{ inputs.token }}
         PR: ${{ github.event.pull_request.number }}
       run: python3 -I "$GITHUB_ACTION_PATH/../../scripts/consistencia.py" "$PR"
+    - name: Citas (enlace al punto exacto)
+      if: ${{ !cancelled() && inputs.citas == 'true' && startsWith(github.event_name, 'pull_request') }}
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        PR: ${{ github.event.pull_request.number }}
+      run: python3 -I "$GITHUB_ACTION_PATH/../../scripts/citas.py" "$PR"
     - name: AGENTS.md (filtro global, modo repo)
       if: ${{ !cancelled() && inputs.agents-md == 'true' }}
       shell: bash
