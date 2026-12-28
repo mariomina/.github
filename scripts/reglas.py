@@ -4,6 +4,8 @@ Mira solo las filas que la PR añade a `.nucleo/correcciones.jsonl` (como `secre
 un registro con historia vieja no rompe cada PR. El juicio lo hace `automejora/registrar.py checks` del propio
 repo, que guarda la única definición de qué forma tiene una `regla` de tipo check (contrato C4 de mario-nucleo):
 aquí no se reimplementa.
+En un repo que no depende de mario-nucleo el registro es `.agentes/correcciones/correcciones.jsonl`. Ahí no hay
+`registrar.py`: el paso juzga el formato de cada fila añadida (`reparo_fila`), que es lo que cuenta su workflow.
 El paso no hace nada y sale con 0 cuando la PR no añade ninguna fila, cuando el repo no tiene
 `automejora/registrar.py`, o cuando ese `registrar.py` todavía no trae la orden `checks`.
 Ese `registrar.py` es código de la PR, así que no recibe el entorno del paso con su `GH_TOKEN`, sino solo
@@ -15,14 +17,17 @@ Uso local: git diff origin/main...HEAD | python3 -I scripts/reglas.py --diff [ar
 Solo biblioteca estándar.
 """
 import importlib.util
+import json
 import os
 import re
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
 REGISTRO = ".nucleo/correcciones.jsonl"
+REGISTRO_PROPIO = ".agentes/correcciones/correcciones.jsonl"
 REGISTRAR = "automejora/registrar.py"
 ORDEN = "checks"
 # Lo único que pasa al hijo. `python3 -I` ya ignora las `PYTHON*`, así que quedan dos, y cada prueba de
@@ -74,6 +79,44 @@ def ordenes(ayuda):
 def filas_añadidas(archivos):
     """Los números de línea que la PR añade al registro, en orden."""
     return sorted(archivos.get(REGISTRO, {}))
+
+
+def reparo_fila(texto):
+    """Por qué una fila del registro propio no vale, o None. Los campos son los del registro de siempre."""
+    pendientes = hermano("github_pendientes")
+    try:
+        fila = json.loads(texto)
+    except ValueError:
+        return "la fila no es JSON"
+    if not isinstance(fila, dict):
+        return "la fila no es un objeto JSON"
+    if falta := pendientes.CAMPOS_CORRECCION - fila.keys():
+        return f"faltan campos: {', '.join(sorted(falta))}"
+    if sobra := fila.keys() - pendientes.CAMPOS_CORRECCION - pendientes.CAMPOS_OPCIONALES:
+        return f"campos que no son del registro: {', '.join(sorted(sobra))}"
+    if malos := [k for k, v in fila.items() if not isinstance(v, str)]:
+        return f"no son texto: {', '.join(sorted(malos))}"
+    if vacios := [k for k in ("clase", "correcto", "error") if not fila[k].strip()]:
+        return f"campos vacíos: {', '.join(vacios)}"
+    for campo in ("fecha", "regla_fecha"):
+        if campo == "regla_fecha" and not fila.get(campo):
+            continue
+        try:
+            con_zona = datetime.fromisoformat(fila[campo]).tzinfo
+        except ValueError:
+            con_zona = None
+        if not con_zona:
+            return f"`{campo}` no es una fecha ISO 8601 con zona, como 2026-01-31T10:00:00+00:00"
+    return None
+
+
+def juzgar_propio(filas):
+    """Anota cada fila añadida al registro propio que no vale; 1 si hay alguna."""
+    malas = [(n, r) for n, texto in sorted(filas.items()) if (r := reparo_fila(texto))]
+    for n, reparo in malas:
+        print(f"::error file={REGISTRO_PROPIO},line={n}::Reglas: {reparo}")
+    print(f"Reglas: {len(filas)} filas añadidas a {REGISTRO_PROPIO}, {len(malas)} no valen")
+    return 1 if malas else 0
 
 
 def soporta_checks(raiz, ejecutar=subprocess.run):
@@ -130,17 +173,18 @@ def main(argv, raiz=None, ejecutar=subprocess.run):
     if sin_patch:
         print(f"::warning::{sin_patch} archivos sin patch en la API (binarios o demasiado grandes): si uno es"
               f" {REGISTRO}, las filas que la PR le añade no se juzgan")
+    propio = juzgar_propio(archivos[REGISTRO_PROPIO]) if archivos.get(REGISTRO_PROPIO) else 0
     filas = filas_añadidas(archivos)
     if not filas:
         print(f"Reglas: la PR no añade filas a {REGISTRO}")
-        return 0
+        return propio
     estado, motivo = soporta_checks(raiz, ejecutar)
     if estado != "si":
         print(motivo)
-        return 1 if estado == "roto" else 0
+        return 1 if estado == "roto" else propio
     salida, texto = juzgar(raiz, filas, ejecutar)
     anotar(texto)
-    return 1 if salida else 0
+    return 1 if salida else propio
 
 
 if __name__ == "__main__":

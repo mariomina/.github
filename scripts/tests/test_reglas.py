@@ -153,6 +153,51 @@ class FilasQueAñadeLaPr(unittest.TestCase):
         self.assertEqual(self.filas(diff("README.md", 1, "hola")), [])
 
 
+class RegistroPropio(Base):
+    """`.agentes/correcciones/`: sin `registrar.py`, el paso juzga el formato de las filas añadidas."""
+    BUENA = {"fecha": "2026-12-28T10:00:00+00:00", "arnes": "claude", "repo": "o/r", "error": "e", "correcto": "c",
+             "regla": "", "clase": "alcance", "issue": ""}
+
+    def juzgar(self, *filas):
+        return self.correr(diff(reglas.REGISTRO_PROPIO, 3, *(f if isinstance(f, str) else json.dumps(f) for f in filas)))
+
+    def test_filas_validas(self):
+        codigo, salida = self.juzgar(self.BUENA, {**self.BUENA, "quien": "x", "regla_fecha": "2026-12-28T10:00:00+00:00"},
+                                     {**self.BUENA, "regla_fecha": ""})
+        self.assertEqual(codigo, 0, salida)
+        self.assertIn("3 filas añadidas", salida)
+
+    def test_cada_defecto_falla_en_su_linea(self):
+        sin_clase = {k: v for k, v in self.BUENA.items() if k != "clase"}
+        for mala, motivo in (("{", "no es JSON"), ("[]", "no es un objeto"), ("", "no es JSON"),
+                             (sin_clase, "faltan campos: clase"), ({**self.BUENA, "otro": "x"}, "no son del registro: otro"),
+                             ({**self.BUENA, "issue": 7}, "no son texto: issue"), ({**self.BUENA, "clase": " "}, "vacíos: clase"),
+                             ({**self.BUENA, "fecha": "ayer"}, "`fecha` no es"), ({**self.BUENA, "fecha": ""}, "`fecha` no es"),
+                             ({**self.BUENA, "fecha": "2026-12-28"}, "`fecha` no es"),
+                             ({**self.BUENA, "regla_fecha": "hoy"}, "`regla_fecha` no es")):
+            with self.subTest(motivo):
+                codigo, salida = self.juzgar(self.BUENA, mala)
+                self.assertEqual(codigo, 1)
+                self.assertIn(f"::error file={reglas.REGISTRO_PROPIO},line=4::Reglas: ", salida)
+                self.assertIn(motivo, salida)
+
+    def test_un_registro_no_tapa_el_fallo_del_otro(self):
+        self.registrar()
+        mala = diff(reglas.REGISTRO_PROPIO, 1, "{")
+        self.assertEqual(self.correr(mala + diff(reglas.REGISTRO, 2, "{}"))[0], 1)
+        buena = diff(reglas.REGISTRO_PROPIO, 1, json.dumps(self.BUENA))
+        self.assertEqual(self.correr(buena + diff(reglas.REGISTRO, 7, "{}"))[0], 1)
+        self.assertEqual(self.correr(buena + diff(reglas.REGISTRO, 2, "{}"))[0], 0)
+
+    def test_sin_checks_que_correr_no_tapa_el_fallo_del_registro_propio(self):
+        """Filas en los dos registros y un repo sin `registrar.py`, o con uno que no trae `checks`."""
+        vieja = diff(reglas.REGISTRO, 2, "{}")
+        for preparar in (lambda: None, lambda: self.registrar(VIEJO)):
+            preparar()
+            self.assertEqual(self.correr(diff(reglas.REGISTRO_PROPIO, 1, "{") + vieja)[0], 1)
+            self.assertEqual(self.correr(diff(reglas.REGISTRO_PROPIO, 1, json.dumps(self.BUENA)) + vieja)[0], 0)
+
+
 class SinNadaQueJuzgar(Base):
     def test_una_pr_que_no_toca_el_registro_pasa(self):
         self.registrar()
