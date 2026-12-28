@@ -30,7 +30,8 @@ Métricas (mariomina/mario-home#22), últimos 7 y 28 días, desde el historial d
 
 Freno de emergencia (mariomina/mario-home#41): un issue abierto en mario-nucleo cuyo título empieza por
 «FRENO:» pausa toda fusión automática (barrido y PR de versión). Si no se puede comprobar, tampoco se
-fusiona: falla del lado seguro. Reanudar = cerrar el issue.
+fusiona: falla del lado seguro. Reanudar = cerrar el issue. Con FRENO_REPO=owner/repo en el entorno, el issue
+se busca en ese repo y no en mario-nucleo.
 
 Log público: en Actions, si el repo que lo ejecuta no es privado, solo imprime cuentas (sin repos, PR,
 ramas ni títulos). El barrido programado vive en mario-nucleo (privado) por eso.
@@ -696,9 +697,11 @@ def _motivo(x):
 
 
 def freno(token):
-    """Título del issue de freno abierto en mario-nucleo, o None. Fallo si no se puede comprobar."""
+    """Título del issue de freno abierto en FRENO_REPO o, sin esa variable, en mario-nucleo; None si no hay.
+    Fallo si no se puede comprobar."""
+    repo = os.environ.get("FRENO_REPO") or HOME_REPO
     try:
-        issues = http("GET", f"{API}/repos/{HOME_REPO}/issues?state=open&per_page=100", token_de(HOME_REPO, token))
+        issues = http("GET", f"{API}/repos/{repo}/issues?state=open&per_page=100", token_de(repo, token))
     except (OSError, ValueError) as x:
         raise Fallo(f"no se puede comprobar el freno ({type(x).__name__})") from None
     for i in issues if isinstance(issues, list) else []:
