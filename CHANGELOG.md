@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.27.0](https://github.com/mariomina/.github/compare/v1.26.0...v1.27.0) (2026-12-28)
+
+
+### Novedades
+
+* **mantenimiento:** barrido de un solo repo ([#130](https://github.com/mariomina/.github/issues/130)) ([0b45857](https://github.com/mariomina/.github/commit/0b458578fe656982f95228bb5f157c6e7f528d15))
+* **reglas:** registro de correcciones en .agentes/correcciones ([#131](https://github.com/mariomina/.github/issues/131)) ([f158403](https://github.com/mariomina/.github/commit/f1584039157a6c82e1bc7749a90e4a4bc69d4713))
+* **release-please:** freno opcional en el propio repo ([#129](https://github.com/mariomina/.github/issues/129)) ([d9038d8](https://github.com/mariomina/.github/commit/d9038d8f2d3ea65ec112ea75d9d011216fefc103))
+
 ## [1.26.0](https://github.com/mariomina/.github/compare/v1.25.0...v1.26.0) (2026-12-28)
 
 
