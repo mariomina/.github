@@ -20,6 +20,10 @@ on:
       manifest-file:
         type: string
         default: .release-please-manifest.json
+      freno-propio:
+        description: "true: el freno es un issue «FRENO: …» de este mismo repo, y no se pide token para mario-nucleo"
+        type: boolean
+        default: false
     secrets:
       APP_PRIVATE_KEY:
         description: Clave privada de la GitHub App automatizador-m (antes mariomina-automatizacion)
@@ -58,10 +62,11 @@ jobs:
           permission-checks: read
           permission-statuses: read
       # Freno de emergencia (mariomina/mario-home#41): un issue «FRENO: …» abierto en mario-nucleo pausa la fusión.
+      # Con `freno-propio`, el issue se busca en este repo con el token de arriba, y este paso no corre.
       # Token de solo lectura de issues de mario-nucleo, también desde los repos de Escala-Agencia.
       - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         id: home
-        if: env.HAY_APP == 'true'
+        if: env.HAY_APP == 'true' && !inputs.freno-propio
         with:
           client-id: Iv23lip8pbiVdk2GlCTs
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
@@ -93,5 +98,6 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           GH_TOKEN_MARIOMINA: ${{ steps.home.outputs.token }}
+          FRENO_REPO: ${{ inputs.freno-propio && github.repository || '' }}
           PRS: ${{ steps.rp.outputs.prs }}
         run: python3 -I .mantenimiento/scripts/github_pendientes.py --fusionar-version
