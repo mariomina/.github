@@ -814,18 +814,18 @@ class Freno(unittest.TestCase):
             self.assertEqual(gp.freno("t"), "FRENO: main roto")  # una PR con ese título no cuenta
         self.assertEqual(vistos, [(f"{gp.API}/repos/mariomina/mario-nucleo/issues?state=open&per_page=100", "th")])
 
-    def test_con_freno_repo_solo_lee_ese_repo(self):
-        for valor, repo in (("o/propio", "o/propio"), ("", "mariomina/mario-nucleo")):
+    def test_con_freno_repo_solo_lee_ese_repo_con_el_token_de_su_dueno(self):
+        for valor, repo, tok in (("o/propio", "o/propio", "to"), ("", "mariomina/mario-nucleo", "tm")):
             vistos = []
 
             def http(metodo, url, token, cuerpo=None):
-                vistos.append(url)
+                vistos.append((url, token))
                 return [{"title": "FRENO: aquí"}]
 
             with self.subTest(valor), mock.patch.object(gp, "http", http), \
-                    mock.patch.dict("os.environ", {"FRENO_REPO": valor}):
+                    mock.patch.dict("os.environ", {"FRENO_REPO": valor, "GH_TOKEN_O": "to", "GH_TOKEN_MARIOMINA": "tm"}):
                 self.assertEqual(gp.freno("t"), "FRENO: aquí")
-                self.assertEqual(vistos, [f"{gp.API}/repos/{repo}/issues?state=open&per_page=100"])
+                self.assertEqual(vistos, [(f"{gp.API}/repos/{repo}/issues?state=open&per_page=100", tok)])
 
     def test_sin_red_es_fallo(self):
         with mock.patch.object(gp, "http", side_effect=urllib.error.URLError("x")), self.assertRaises(gp.Fallo):
