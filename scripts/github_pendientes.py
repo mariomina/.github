@@ -36,6 +36,7 @@ se busca en ese repo y no en mario-nucleo.
 Log público: en Actions, si el repo que lo ejecuta no es privado, solo imprime cuentas (sin repos, PR,
 ramas ni títulos). El barrido programado vive en mario-nucleo (privado) por eso.
 
+Con `--repo owner/repo` se mira solo ese repo, sin leer los punteros (reutilizable `mantenimiento.yml`).
 Repos: mario-nucleo y los punteros de su AGENTS.md y de su REGLAS-GLOBALES.md, en cascada por los home repos
 (`punteros` de filtro_global.py). Cada AGENTS.md se lee por la API (rama principal): un clon local puede estar atrasado.
 
@@ -557,10 +558,11 @@ def comprobar_correcciones(prs, token):
             e.update(accion="fusionar", motivo="CI en verde y solo añade filas válidas")
 
 
-def recoger(token, ahora=None):
+def recoger(token, ahora=None, solo=None):
+    """Estado de los repos de los punteros o, con `solo` (owner/repo), nada más que de ese."""
     os.environ["GH_TOKEN"] = token  # filtro_global.leer_remoto lo lee del entorno
     filtro = cargar_filtro()
-    nombres = repos(filtro)
+    nombres = [solo] if solo else repos(filtro)
     nodos, errores = consultar(nombres, token)
     # Un token de instalación de GitHub App (ghs_) no ve los Projects de una cuenta personal: totalCount sería 0.
     # Las issues de esos repos se leen con un token que los ve (#65); sin él, o si esa consulta falla, siguen
@@ -1030,7 +1032,13 @@ def main(argv=None):
     modo.add_argument("--hermes", action="store_true")
     modo.add_argument("--fusionar-version", action="store_true")
     modo.add_argument("--refrescar", action="store_true", help=argparse.SUPPRESS)
+    p.add_argument("--repo", metavar="OWNER/REPO", help="mirar solo este repo, sin leer los punteros de mario-nucleo")
     a = p.parse_args(argv)
+    if a.repo is not None:
+        if a.linea or a.hermes or a.refrescar or a.fusionar_version:
+            p.error("--repo solo vale con --json, --fusionar o sin modo")
+        if not re.fullmatch(r"[\w-]+/[\w.-]+", a.repo, re.ASCII):  # va dentro de una consulta GraphQL
+            p.error("--repo espera owner/repo")
     if a.linea:
         print(linea())
         return 0
@@ -1053,7 +1061,7 @@ def main(argv=None):
         return 1
     discreto = log_publico(token)
     try:
-        estado = recoger(token, ahora)
+        estado = recoger(token, ahora, a.repo)
     except (Fallo, OSError, ValueError) as e:  # OSError cubre URLError, timeouts y conexiones cortadas
         print(f"github_pendientes: {type(e).__name__}" + ("" if discreto else f": {e}"), file=sys.stderr)
         return 1
@@ -1064,7 +1072,7 @@ def main(argv=None):
             print(f"No se fusiona nada: {motivo}" if not discreto else "No se fusiona nada: freno activo o sin comprobar")
         else:
             _, errores = fusionar(estado, token, discreto)
-    if not os.environ.get("GITHUB_ACTIONS"):
+    if not os.environ.get("GITHUB_ACTIONS") and not a.repo:  # la caché es la de todos los repos
         guardar_cache(estado)
     if discreto:
         sys.stdout.write(cuentas(estado))

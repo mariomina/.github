@@ -1103,6 +1103,42 @@ class EstadoCi(unittest.TestCase):
         self.assertEqual(llamadas[-1], ("PUT", {"merge_method": "squash", "sha": "d681f95"}))
 
 
+class UnSoloRepo(unittest.TestCase):
+    def correr(self, *args):
+        """(salida de main, repos consultados, URL leídas, llamadas a guardar_cache); `repos` revienta si se llama."""
+        consultas, urls = [], []
+
+        def http(metodo, url, token, cuerpo=None):
+            urls.append(url)
+            if cuerpo and "query" in cuerpo:
+                nombres = re.findall(r'(\w+): repository\(owner: "([^"]+)", name: "([^"]+)"\)', cuerpo["query"])
+                consultas.extend(f"{o}/{n}" for _, o, n in nombres)
+                return {"data": {a: repo([]) for a, _, _ in nombres}}
+            return [] if "/issues" in url else {}
+
+        with mock.patch.object(gp, "obtener_token", return_value="t"), \
+                mock.patch.object(gp, "token_proyectos", return_value=None), \
+                mock.patch.object(gp, "cargar_filtro", return_value=mock.Mock(**{"leer_remoto.return_value": None})), \
+                mock.patch.object(gp, "repos", side_effect=AssertionError("no debe leer los punteros")), \
+                mock.patch.object(gp, "consultar_metricas", return_value={}), \
+                mock.patch.object(gp, "guardar_cache") as cache, mock.patch.object(gp, "http", http), \
+                mock.patch.dict("os.environ", {"GITHUB_ACTIONS": "", "GH_TOKEN_O": ""}), \
+                mock.patch("sys.stdout", io.StringIO()):
+            return gp.main(list(args)), consultas, urls, cache.call_count
+
+    def test_mira_solo_ese_repo_y_no_toca_la_cache(self):
+        codigo, consultas, urls, cache = self.correr("--fusionar", "--repo", "o/propio")
+        self.assertEqual((codigo, set(consultas), cache), (0, {"o/propio"}, 0))
+        self.assertIn(f"{gp.API}/repos/o/propio/actions/workflows?per_page=100", urls)
+
+    def test_rechaza_un_nombre_mal_formado_y_los_modos_sin_repos(self):
+        for args in (["--repo", 'o/r") { id } x: repository(owner: "a'], ["--repo", "solo"], ["--repo", ""],
+                     ["--linea", "--repo", "o/r"], ["--fusionar-version", "--repo", "o/r"]):
+            with self.subTest(args), mock.patch("sys.stderr", io.StringIO()), self.assertRaises(SystemExit) as e:
+                gp.main(args)
+            self.assertEqual(e.exception.code, 2)
+
+
 class LogPublico(unittest.TestCase):
     def test_solo_en_actions_y_si_el_repo_no_es_privado(self):
         def http_privado(privado):
