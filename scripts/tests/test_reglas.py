@@ -189,6 +189,14 @@ class RegistroPropio(Base):
         self.assertEqual(self.correr(buena + diff(reglas.REGISTRO, 7, "{}"))[0], 1)
         self.assertEqual(self.correr(buena + diff(reglas.REGISTRO, 2, "{}"))[0], 0)
 
+    def test_sin_checks_que_correr_no_tapa_el_fallo_del_registro_propio(self):
+        """Filas en los dos registros y un repo sin `registrar.py`, o con uno que no trae `checks`."""
+        vieja = diff(reglas.REGISTRO, 2, "{}")
+        for preparar in (lambda: None, lambda: self.registrar(VIEJO)):
+            preparar()
+            self.assertEqual(self.correr(diff(reglas.REGISTRO_PROPIO, 1, "{") + vieja)[0], 1)
+            self.assertEqual(self.correr(diff(reglas.REGISTRO_PROPIO, 1, json.dumps(self.BUENA)) + vieja)[0], 0)
+
 
 class SinNadaQueJuzgar(Base):
     def test_una_pr_que_no_toca_el_registro_pasa(self):
