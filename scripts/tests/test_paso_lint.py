@@ -129,6 +129,7 @@ ENTRADAS = {
     "contrato-exentos": '"dependabot[bot]"',
     "contrato-ramas-exentas": '"release-please--branches--"',
     "consistencia": '"true"',
+    "citas": '"true"',
     "agents-md": '"true"',
     "secretos": '"true"',
     "reglas": '"true"',
