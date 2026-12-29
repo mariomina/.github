@@ -11,8 +11,11 @@ clave, sin repo o con cualquier otro fallo, sale con error y no publica: no lee 
 Uso:  python3 -I comentar.py <dueño>/<repo>#<n> --archivo veredicto.md     imprime la URL del comentario
 Instalar o actualizar (desde la raíz del repo, en `main`):
       install -D -m 755 verificador-m/comentar.py ~/.agents/verificador-m/comentar.py
-Rotar la clave (lo hace Mario; GitHub la da como PEM):
-      secret-tool store --label "GitHub App verificador-m" service mario-home-github-app account verificador < clave.pem
+Rotar la clave (lo hace Mario; GitHub la da como PEM y se guarda como JSON con el id de la App):
+      python3 -c 'import json, sys; print(json.dumps({"id": "5854452", "pem": sys.stdin.read()}))' < clave.pem |
+        secret-tool store --label "GitHub App verificador-m" service mario-home-github-app account verificador
+El `id` guardado dice de qué App es la clave: si es otro, falla sin llamar a GitHub. Un PEM no lleva ese dato, así que
+suelto no vale; y si se guarda el PEM de otra App con este `id`, quien lo rechaza es GitHub (401).
 
 Esto da identidad, no aislamiento: otro programa del mismo usuario también puede leer el llavero.
 Solo biblioteca estándar; firma el JWT con `openssl`.
@@ -50,7 +53,7 @@ def leer_pr(texto):
 
 
 def clave():
-    """El PEM de la App: el valor del llavero es un PEM o un JSON con `id` y `pem`."""
+    """El PEM de la App: el valor del llavero es un JSON con `id` y `pem`."""
     try:
         r = subprocess.run(["secret-tool", "lookup", *CUENTA_LLAVERO], capture_output=True, text=True, check=False)
     except FileNotFoundError:
@@ -59,16 +62,13 @@ def clave():
         causa = r.stderr.strip()
         raise ErrorVerificador("sin la clave de la App verificador-m en el llavero "
                                f"({' '.join(CUENTA_LLAVERO)}){': ' + causa if causa else ''}")
-    app_id, pem = APP_ID, r.stdout
     try:
         datos = json.loads(r.stdout)
         app_id, pem = str(datos["id"]), datos["pem"]
-    except ValueError:
-        pass  # un PEM suelto
-    except (KeyError, TypeError):
-        pem = ""
+    except (ValueError, KeyError, TypeError):
+        app_id = pem = None
     if not isinstance(pem, str) or "PRIVATE KEY" not in pem:
-        raise ErrorVerificador("el valor del llavero no es una clave privada")
+        raise ErrorVerificador("el valor del llavero no es un JSON con id y pem (una clave privada)")
     if app_id != APP_ID:
         raise ErrorVerificador(f"la clave del llavero es de otra App (se espera el id {APP_ID})")
     return pem

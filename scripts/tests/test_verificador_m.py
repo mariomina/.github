@@ -30,8 +30,8 @@ PERMISOS_APP = {"contents": "read", "pull_requests": "write", "metadata": "read"
 class GitHubFalso:
     """Sustituye a `urlopen`. Guarda las peticiones y los comentarios publicados."""
 
-    def __init__(self, sin_limitar=False, permisos=None):
-        self.sin_limitar, self.permisos = sin_limitar, permisos
+    def __init__(self, sin_limitar=False, permisos=None, rechazo=None):
+        self.sin_limitar, self.permisos, self.rechazo = sin_limitar, permisos, rechazo
         self.peticiones, self.tokens, self.comentarios = [], {}, []
 
     def __call__(self, peticion, timeout=None):
@@ -50,7 +50,7 @@ class GitHubFalso:
         if ruta == "/app/installations/7/access_tokens":
             pedidos = None if self.sin_limitar else cuerpo.get("repositories")
             repos = [r for r in INSTALADOS if pedidos is None or r.split("/")[1] in pedidos]
-            permisos = self.permisos or {**cuerpo.get("permissions", PERMISOS_APP), "metadata": "read"}
+            permisos = self.permisos if self.permisos is not None else {**cuerpo.get("permissions", PERMISOS_APP), "metadata": "read"}
             tok = f"TOKEN-{len(self.tokens)}"
             self.tokens[tok] = (repos, permisos)
             datos = {"token": tok, "permissions": permisos}
@@ -61,6 +61,8 @@ class GitHubFalso:
             repos, permisos = self.tokens.get(credencial, ([], {}))
             if m.group(1) not in repos or permisos.get("pull_requests") != "write":
                 return 403, {}
+            if self.rechazo:
+                return self.rechazo, {}
             self.comentarios.append((m.group(1), int(m.group(2)), cuerpo["body"]))
             return 201, {"html_url": f"https://github.com/{m.group(1)}/pull/{m.group(2)}#issuecomment-1"}
         return 404, {}
@@ -78,11 +80,13 @@ class Base(unittest.TestCase):
         self.tmp = Path(tmp.name)
         self.archivo = self.tmp / "veredicto.md"
         self.archivo.write_text("## Veredicto: PASS\n", encoding="utf-8")
-        # Un secret-tool falso delante en el PATH: devuelve el contenido de `valor` solo para la cuenta del verificador.
+        # Un secret-tool falso delante en el PATH: lee y guarda `valor`, solo para la cuenta del verificador.
         self.valor = self.tmp / "valor"
         falso = self.tmp / "secret-tool"
-        falso.write_text('#!/bin/sh\n[ "$*" = "lookup service mario-home-github-app account verificador" ] || exit 9\n'
-                         f'cat "{self.valor}" 2>/dev/null\n', encoding="utf-8")
+        falso.write_text('#!/bin/sh\ncase "$*" in\n'
+                         f'"lookup service mario-home-github-app account verificador") cat "{self.valor}" 2>/dev/null ;;\n'
+                         f'"store "*" service mario-home-github-app account verificador") cat > "{self.valor}" ;;\n'
+                         '*) exit 9 ;;\nesac\n', encoding="utf-8")
         falso.chmod(0o755)
         self.entorno = {"PATH": f"{self.tmp}:{os.environ['PATH']}", "GH_TOKEN": "TOKEN-DE-MARIO",
                         "GITHUB_TOKEN": "TOKEN-DE-MARIO"}
@@ -108,6 +112,8 @@ class Base(unittest.TestCase):
         self.assertEqual((codigo, salida, self.github.comentarios), (1, "", []))
         self.assertIn(texto, error)
         self.assertNotIn("TOKEN-", error)
+        for _, _, credencial, _ in self.github.peticiones:
+            self.assertNotIn(credencial, error)
         self.assertNotIn("PRIVATE KEY", error)
 
 
@@ -133,10 +139,17 @@ class RepoLimitado(Base):
         self.falla("no limitó el token a mariomina/uno")
 
     def test_un_token_con_otros_permisos_no_se_usa(self):
-        for permisos in (PERMISOS_APP, {"pull_requests": "read", "metadata": "read"}):
+        for permisos in (PERMISOS_APP, {"pull_requests": "read", "metadata": "read"}, {"metadata": "read"}, {}):
             with self.subTest(permisos=permisos):
                 self.github = GitHubFalso(permisos=permisos)
                 self.falla("los permisos pedidos")
+
+    def test_si_github_rechaza_el_comentario_el_error_no_lleva_el_token(self):
+        for codigo in (403, 422):
+            with self.subTest(codigo=codigo):
+                self.github = GitHubFalso(rechazo=codigo)
+                self.falla(f"GitHub respondió {codigo} a POST /repos/mariomina/uno/issues/5/comments")
+                self.assertEqual(self.github.peticiones[-1][2], "TOKEN-0")  # la credencial rechazada era el token
 
     def test_repo_sin_la_app(self):
         self.falla("404", pr="otra/cosa#1")
@@ -164,23 +177,27 @@ class SinClave(Base):
             self.sin_github("falta secret-tool")
 
     def test_valor_que_no_es_una_clave(self):
-        for valor in ("no", "[]", '{"id": 1}', '{"id": "5854452", "pem": null}'):
+        for valor in ("no", self.pem, "[]", '{"id": 1}', '{"id": "5854452", "pem": null}'):
             with self.subTest(valor=valor):
                 self.guardar(valor)
-                self.sin_github("no es una clave privada")
+                self.sin_github("no es un JSON con id y pem")
 
     def test_clave_de_otra_app(self):
         self.guardar(json.dumps({"id": "5789671", "pem": self.pem}))
         self.sin_github("otra App")
 
     def test_clave_que_no_firma(self):
-        self.guardar("-----BEGIN PRIVATE KEY-----\nno\n-----END PRIVATE KEY-----\n")
+        self.guardar(json.dumps({"id": c.APP_ID, "pem": "-----BEGIN PRIVATE KEY-----\nno\n-----END PRIVATE KEY-----\n"}))
         self.sin_github("openssl no pudo firmar")
 
 
 class Entrada(Base):
-    def test_pem_suelto_tras_rotar_la_clave(self):
-        self.guardar(self.pem)
+    def test_la_orden_de_rotar_de_la_docstring_deja_una_clave_que_sirve(self):
+        orden = re.search(r"python3 -c .*account verificador$", c.__doc__, re.M | re.S).group(0)
+        self.valor.unlink()
+        (self.tmp / "clave.pem").write_text(self.pem, encoding="utf-8")
+        subprocess.run(["sh", "-c", orden], cwd=self.tmp, check=True)
+        self.assertEqual(json.loads(self.valor.read_text(encoding="utf-8")), {"id": c.APP_ID, "pem": self.pem})
         self.assertEqual(self.correr()[0], 0)
 
     def test_comentario_vacio_o_ilegible(self):
