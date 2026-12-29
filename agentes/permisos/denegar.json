@@ -1,0 +1,6 @@
+{
+  "archivos": [".env"],
+  "archivos_con_sufijo": [".env"],
+  "excepto": [".env.example"],
+  "carpetas": ["secrets"]
+}
