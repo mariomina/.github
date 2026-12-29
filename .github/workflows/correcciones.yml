@@ -1,0 +1,107 @@
+# Cuenta las correcciones repetidas de `.agentes/correcciones/correcciones.jsonl` y abre un issue por cada `clase`
+# que se repite sin una regla que la corte. Solo cuenta: la regla la redacta un agente en este repo, por PR.
+#   Sin regla en la clase:  2 filas o más.
+#   Con regla:              2 filas o más posteriores a ella (`regla_fecha` o, si falta, `fecha` de su fila).
+# No repite el issue: calla si hay uno abierto de esa clase, o uno cerrado y no hay filas nuevas desde él.
+name: correcciones
+
+on:
+  push:
+    branches: [main]
+    paths: [.agentes/correcciones/correcciones.jsonl]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: correcciones
+  cancel-in-progress: false
+
+jobs:
+  repetidas:
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Contar las repetidas y pedir la regla
+        shell: python3 -I {0}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          import json, os, re, sys, urllib.request
+          from datetime import datetime
+          from pathlib import Path
+
+          REGISTRO = Path(".agentes/correcciones/correcciones.jsonl")
+          ISSUES = f"{os.environ['GITHUB_API_URL']}/repos/{os.environ['GITHUB_REPOSITORY']}/issues"
+
+          def api(url, cuerpo=None):
+              peticion = urllib.request.Request(url, json.dumps(cuerpo).encode() if cuerpo else None, {
+                  "Authorization": f"Bearer {os.environ['GH_TOKEN']}", "Accept": "application/vnd.github+json"})
+              with urllib.request.urlopen(peticion, timeout=30) as r:
+                  return json.load(r)
+
+          def fecha(texto):
+              valor = datetime.fromisoformat(texto)
+              if valor.tzinfo is None:
+                  raise ValueError("fecha sin zona")
+              return valor
+
+          clases, malas = {}, 0
+          # Solo por \n: una fila puede llevar U+2028, que splitlines() cortaría
+          for n, linea in enumerate(REGISTRO.read_text(encoding="utf-8").split("\n") if REGISTRO.is_file() else [], 1):
+              if not linea.strip():
+                  continue
+              try:
+                  fila = json.loads(linea)
+                  clase = " ".join(fila["clase"].split())
+                  regla = fecha(fila.get("regla_fecha") or fila["fecha"]) if fila["regla"].strip() else None
+                  clases.setdefault(clase, []).append((fecha(fila["fecha"]), regla, fila))
+              except (ValueError, KeyError, TypeError, AttributeError) as e:
+                  malas += 1
+                  print(f"::error file={REGISTRO},line={n}::Fila que no se puede contar ({type(e).__name__})")
+
+          repetidas = {}
+          for clase, filas in clases.items():
+              regla = max((r for _, r, _ in filas if r), default=None)
+              nuevas = [f for cuando, _, f in filas if regla is None or cuando > regla]
+              if len(nuevas) >= 2:
+                  repetidas[clase] = (nuevas, len(filas), regla)
+
+          previos, pagina = [], 1
+          while repetidas:
+              lote = api(f"{ISSUES}?state=all&creator=github-actions%5Bbot%5D&per_page=100&page={pagina}")
+              previos += lote
+              if len(lote) < 100:
+                  break
+              pagina += 1
+
+          abiertos = 0
+          for clase, (nuevas, total, regla) in sorted(repetidas.items()):
+              titulo = f"Corrección repetida: {clase}"[:250]
+              mismos = [i for i in previos if i["title"] == titulo]
+              vistas = [int(m[1]) for i in mismos if (m := re.search(r"<!-- filas=(\d+) -->", i.get("body") or ""))]
+              if any(i["state"] == "open" for i in mismos) or max(vistas, default=0) >= total:
+                  print(f"{clase}: ya tiene issue")
+                  continue
+              texto = "\n".join(json.dumps(f, ensure_ascii=False, indent=2)[:4000] for f in nuevas[-10:])
+              # En bloque de código, para que una @mención o un #número de una fila no avise a nadie
+              valla = "`" * max(3, 1 + max(map(len, re.findall("`+", texto)), default=0))
+              desde = f" desde la última regla ({regla.isoformat()})" if regla else " y ninguna tiene regla"
+              nuevo = api(ISSUES, {"title": titulo, "body": "\n".join([
+                  f"Hay {len(nuevas)} correcciones de la clase `{clase.replace('`', '')}`{desde}.", "",
+                  "## Qué se pide", "",
+                  "Un agente, en este repo y por PR:", "",
+                  "1. Escribe en `AGENTS.md`, «Reglas propias», la regla que habría evitado estas correcciones, o corrige la que falló.",
+                  f"2. En la última fila de la clase en `{REGISTRO}`, pone esa regla en `regla` y la fecha de hoy, ISO 8601 con zona, en `regla_fecha`.",
+                  "", "La PR lleva `Closes` con el número de este issue. La fusiona Mario.", "",
+                  f"## Correcciones ({min(len(nuevas), 10)} de {len(nuevas)})", "",
+                  f"{valla}json", texto, valla, "", f"<!-- filas={total} -->"])})
+              abiertos += 1
+              print(f"{clase}: abierto #{nuevo['number']}")
+          print(f"{sum(map(len, clases.values()))} filas, {len(repetidas)} clases repetidas, {abiertos} issues nuevos")
+          sys.exit(1 if malas else 0)

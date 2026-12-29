@@ -16,7 +16,7 @@ Valores por defecto de GitHub para los repos de `mariomina` que no tienen los su
 
 ## Comprobar las citas en otro repo
 
-El paso `Citas (enlace al punto exacto)` corre en cada repo, sobre los `.md` de su propia PR; no depende de `mario-nucleo` ni guarda nada fuera del repo.
+El paso `Citas (enlace al punto exacto)` corre en cada repo, sobre los `.md` de su propia PR; no guarda nada fuera del repo.
 
 - **En el CI:** el repo que ya llama a `mariomina/.github/acciones/pr@v1` lo tiene sin tocar nada. Uno que no, añade este workflow, con los demás checks de `acciones/pr`:
 

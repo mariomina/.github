@@ -1,0 +1,23 @@
+# Fusiones tardías: fusiona la PR de versión que quedó en verde sin fusionar y lista lo que espera a Mario.
+# Solo mira este repo, y lo para el mismo freno: un issue «FRENO: …» abierto aquí. Los criterios están en
+# scripts/github_pendientes.py.
+# Una vez al día. Llama al reutilizable de este mismo repo, `mantenimiento.yml`, que solo admite `workflow_call`.
+name: mantenimiento-propio
+
+on:
+  schedule:
+    - cron: "5 7 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mantenimiento-propio
+  cancel-in-progress: false
+
+jobs:
+  barrido:
+    uses: ./.github/workflows/mantenimiento.yml
+    secrets:
+      APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
