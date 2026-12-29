@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.28.0](https://github.com/mariomina/.github/compare/v1.27.0...v1.28.0) (2026-12-29)
+
+
+### Novedades
+
+* **verificador-m:** publicar veredictos con un token limitado al repo de la PR ([#133](https://github.com/mariomina/.github/issues/133)) ([25a25f5](https://github.com/mariomina/.github/commit/25a25f5650a505a000bfa4b210b1d4f5a1254fa6))
+
 ## [1.27.0](https://github.com/mariomina/.github/compare/v1.26.0...v1.27.0) (2026-12-28)
 
 
