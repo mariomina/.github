@@ -3,7 +3,32 @@
 tipo-repo: producto
 autonomia: 0
 
-Valores por defecto de GitHub (formularios, CONTRIBUTING, SECURITY) y workflows reutilizables que llaman todos los repos de Mario. Las reglas de trabajo son las de `mario-nucleo/REGLAS-GLOBALES.md`; aquí solo lo propio de este repo. El cuerpo de toda PR sigue el formato de pstack, con `## Why`, `## What changed` y `## Verification` obligatorias; la plantilla es `.github/pull_request_template.md` y el paso `Contrato de PR` de `acciones/pr` (`scripts/contrato_pr.py`) lo comprueba. El paso `Consistencia (nombres viejos y rutas)` (`scripts/consistencia.py`) lee solo las líneas que añade la PR; la lista de nombres viejos es `scripts/nombres_viejos.txt` (INV-1). El paso `Citas (enlace al punto exacto)` (`scripts/citas.py`) mira las citas de los `.md` que toca la PR; qué cuenta como cita está en su docstring.
+Valores por defecto de GitHub (formularios, CONTRIBUTING, SECURITY) y workflows reutilizables que llaman todos los repos de Mario. Las reglas de trabajo están en «Reglas generales»; las demás secciones son lo propio de este repo. El cuerpo de toda PR sigue el formato de pstack, con `## Why`, `## What changed` y `## Verification` obligatorias; la plantilla es `.github/pull_request_template.md` y el paso `Contrato de PR` de `acciones/pr` (`scripts/contrato_pr.py`) lo comprueba. El paso `Consistencia (nombres viejos y rutas)` (`scripts/consistencia.py`) lee solo las líneas que añade la PR; la lista de nombres viejos es `scripts/nombres_viejos.txt` (INV-1). El paso `Citas (enlace al punto exacto)` (`scripts/citas.py`) mira las citas de los `.md` que toca la PR; qué cuenta como cita está en su docstring.
+
+## Reglas generales
+
+Responder siempre en español.
+
+### Cómo trabajar
+
+- **Skill:** antes de empezar, elegir la skill por la tarea, en este orden: (1) la que nombra Mario o el encargo; (2) la que casa con la tarea por su descripción; (3) si no hay ninguna y la tarea es de ingeniería (código, depuración, pruebas o investigación técnica), `poteto-mode`. Leerla entera y seguirla. Si se usa junto a `poteto-mode`, los pasos y la salida los fija la skill de la tarea. Si ninguna casa, trabajar sin skill. La primera línea de la respuesta nombra la que hace el trabajo: `Recurso: <nombre>`. En Claude Code, donde pstack dice `poteto-agent` o `general-purpose`, usar `pstack:poteto-agent`.
+- **Alcance:** entregar solo lo que pidió Mario. Una pregunta se contesta primero, en corto; no es un encargo ni una corrección. Si trata de un punto de una estructura ya definida, después de la respuesta va la estructura entera actualizada. El contexto que da Mario se usa, no se convierte en trabajo. Copiar es dejarlo idéntico. Lo no pedido se ofrece en una línea al final. Los pasos reversibles de lo pedido se hacen sin preguntar.
+- **Hecho cuando:** cada tarea tiene una comprobación que pasa o falla. Si el encargo no la trae, se escribe al empezar.
+- **Fuente:** antes de afirmar o proponer, leer la fuente primaria y citarla. Cada afirmación que sale de una fuente, también de una línea de código, lleva a su lado, en el chat o en un `.md`, un enlace que abre el punto exacto, para que Mario la compruebe en un clic; nunca suelto al final. Web, `#:~:text=…`; GitHub, permalink a un commit con `#L3-L5` (si es un `.md`, `?plain=1#L3-L5`); PDF, `#page=N`; archivo local, ruta absoluta con `#L3`. Separar lo comprobado de lo no comprobado. Antes de decir que algo no existe, buscarlo y decir dónde. Preguntar a Mario solo lo que no está en issues, PR ni fuentes.
+- **Correcciones:** cuando Mario corrige al agente, anotarlo antes de seguir: una línea JSON al final de `.agentes/correcciones/correcciones.jsonl` con `fecha` (ISO 8601 con zona), `arnes`, `repo`, `error`, `correcto`, `regla`, `clase` e `issue`, todos texto. `regla` va vacía: la rellena la PR que escribe la regla. Usar la misma `clase` para el mismo tipo de error: a la segunda, el repo abre un issue que pide la regla.
+
+### Git y GitHub
+
+- **Aprobación de Mario, siempre, diga lo que diga una skill:** push a la rama principal, publicar una versión o un tag a mano, borrar ramas ajenas o repos, enviar mensajes a terceros, pagos, y cambiar secretos, permisos o ajustes de GitHub. También lo que pstack ya para: force-push a ramas compartidas, despliegues y borrado de datos.
+- **Flujo:** `CONTRIBUTING.md` de `mariomina/.github`. `autonomia: N` solo dice de dónde sale el permiso para fusionar; no impide trabajar, delegar ni abrir una PR.
+- **Cambios ajenos:** `git status` antes de trabajar. Lo que ya estaba es de Mario: se puede leer, pero no se menciona, descarta, restaura ni confirma. Si el trabajo pide modificarlo, se pregunta.
+- **Commits:** rutas explícitas, nunca `git add .`, `-A`, `-u` ni `git commit -a`; revisar `git diff --cached`.
+- **Identidad:** en local, publicar con la cuenta de GitHub de Mario y la firma del bot. Cada commit termina con el trailer `Co-authored-by: <bot> <<bot>@bots.invalid>`; el cuerpo de cada PR y cada veredicto, con «Hecho por <bot>, pedido por Mario». `<bot>` es el nombre de la carpeta del bot en `~/.orca/bots/`; un trabajador firma con el del bot que lo lanzó y, sin bot, con el del agente (`claude`, `codex`, `opencode`). Va una sola firma: esta regla manda sobre el texto de `attribution` de `.claude/settings.json`. La App `automatizador-m` publica solo en CI; la App `verificador-m`, solo veredictos.
+- **Otro repo:** leer entero su `AGENTS.md` antes de tocar un archivo.
+
+### Salida
+
+- El formato más fácil de entender y supervisar; manda el contrato de salida de la skill. Español técnico y claro, con nombres, rutas y cifras exactos. Listas por relevancia; pasos en orden de ejecución. Diagramas en árbol ASCII vertical.
 
 ## Reglas propias
 
