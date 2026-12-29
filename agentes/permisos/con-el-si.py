@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """Fusiona una PR solo si Mario dijo que sí en un item de Orca.
 
+    python3 -I ~/.agents/permisos/con-el-si.py preguntar --item <n> --pr <dueño/repo#n>
     python3 -I ~/.agents/permisos/con-el-si.py --item <n> --pr <dueño/repo#n>
+
+`preguntar` pone el item en Needs you con la única pregunta que vale: «¿Fusiono <repo>#<n>, toca <rutas protegidas>?», o
+sin «toca» si no toca ninguna. La orden sin `preguntar` fusiona. En las dos, `repo#n` a secas es de mariomina.
 
 Freno de emergencia: con un issue abierto cuyo título empiece por «FRENO:» en el repo de la PR, no hace nada y lo dice.
 Si no se puede comprobar, tampoco. Reanudar es cerrar el issue.
@@ -12,17 +16,18 @@ sobre el commit actual. Entonces la fusiona (squash, solo si el commit sigue sie
 comentario con el commit.
 
 Qué cuenta como sí: un comentario de Mario que sea solo la orden de fusionar o aprobar la PR («Fusiona .github#5», «Sí,
-apruebo fusionar .github#5 y .github#6»), o un «sí» a una pregunta que sea solo si se fusiona («¿Fusiono .github#5?»). La
-frase entera tiene que tener esa forma: con una condición, una duda u otra cosa añadida, no vale. Admite detrás lo que toca
-la PR («, toca scripts/») y «cuando esté en verde», que se comprueba aquí. La PR se nombra con su enlace, `dueño/repo#n`,
-`repo#n` (de mariomina) o `#n`, si en el item solo hay una PR con ese número. Manda lo último que dijo Mario: cualquier otra
-cosa que diga después de esa PR anula el sí. Ante la duda, no fusiona.
+apruebo fusionar .github#5 y .github#6»), o un «sí» a la pregunta de `preguntar`. Al fusionar se vuelve a componer esa
+pregunta: si un push cambió las rutas protegidas, el texto ya no es el mismo, el sí no cuenta y hay que preguntar otra vez.
+La frase entera tiene que tener esa forma: con una condición, una duda u otra cosa añadida, no vale. Admite detrás lo que
+toca la PR («, toca scripts/») y «cuando esté en verde», que se comprueba aquí. La PR se nombra con su enlace,
+`dueño/repo#n`, `repo#n` (de mariomina) o `#n`, si en el item solo hay una PR con ese número. Manda lo último que dijo Mario:
+cualquier otra cosa que diga después de esa PR anula el sí. Ante la duda, no fusiona.
 
 Rutas protegidas: `AGENTS.md`, `.github/workflows/` y `.github/actions/` en todo repo, más las que lista la línea «Rutas
 protegidas» de su `AGENTS.md`, leído en la rama de destino. Cada archivo protegido que toca la PR tiene que estar nombrado
 en el item, él o su carpeta protegida, antes del sí de Mario o en el propio sí: lo que se añade después no lo vio.
 
-Sale con 0 si fusionó; 1 si no fusionó; 2 si las opciones están mal; 3 si dio la orden de fusionar y no pudo
+Sale con 0 si fusionó o preguntó; 1 si no lo hizo; 2 si las opciones están mal; 3 si dio la orden de fusionar y no pudo
 confirmarla o anotarla en el item. Es una barrera contra el descuido, no un aislamiento.
 """
 import argparse
@@ -40,7 +45,7 @@ PROTEGIDAS = ("AGENTS.md", ".github/workflows/", ".github/actions/")  # en todo 
 APP_VERIFICADOR = 5854452  # la misma App que publica con verificador-m/comentar.py
 
 NOMBRE = r"[A-Za-z0-9._-]+"
-RE_PR = re.compile(rf"([A-Za-z0-9-]+)/({NOMBRE})#([1-9][0-9]*)")
+RE_PR = re.compile(rf"(?:([A-Za-z0-9-]+)/)?({NOMBRE})#([1-9][0-9]*)")
 # Enlace, dueño/repo#n, repo#n y #n.
 RE_REFERENCIA = re.compile(
     rf"github\.com/([A-Za-z0-9-]+)/({NOMBRE})/pull/([0-9]+)|(?<![\w./-])(?:([A-Za-z0-9-]+)/)?({NOMBRE})?#([0-9]+)\b")
@@ -55,9 +60,6 @@ COLA = (r"(?: ya| ahora)?(?:,? cuando (?:el ci )?este en verde)?"
         rf"(?:,? (?:que )?(?:toca|cambia) {RUTAS}| \((?:toca |cambia )?{RUTAS}\))?(?:, (?:por favor|gracias))?")
 RE_ORDEN = re.compile(rf"(?:{SI},? |por favor, )?{ORDEN},? {LAS_PR}{COLA}|{LAS_PR},? (?:{SI}, )?(?:aprobadas?|fusionalas?){COLA}")
 RE_SI = re.compile(rf"{SI}(?:,? (?:{ORDEN}|{SI}))?{COLA}|{ORDEN}{COLA}")
-RE_PREGUNTA = re.compile(
-    r"(?:(?:me )?(?:apruebas|autorizas|puedo|quieres|te parece bien)(?: que)? )?"
-    rf"(?:(?:la |las )?(?:fusion|merge)(?:o|e|ar|amos|emos)(?:l[ao]s?)?|la fusion de)(?: {LAS_PR})?{COLA}")
 RE_DUDA = re.compile(r"\b(?:no|ni|nunca|tampoco|sin|espera|esperad|todavia|aun|cancel[ao]|anul[ao]|retir[ao]|deten|antes)\b")
 RE_ALTO = re.compile(r"\W*(?:no|espera|esperad|cancel[ao]|anul[ao]|retir[ao]|deten|para|alto)\b")
 RE_FUSION = re.compile(r"\b(?:fusion|merge|aprueb|aprob|autoriz)")
@@ -107,26 +109,23 @@ def partes(datos, preguntas):
     return [(preguntas[0] if len(preguntas) == 1 else "", texto)]
 
 
-def pide_fusionar(pregunta):
-    """True si lo que pregunta es solo si se fusiona. Lo de antes del último «¿» es contexto."""
-    ultima = pregunta.strip().rpartition("¿")[2]
-    # Sin tildes, «¿Se fusionó?» y «¿Fusiono?» serían iguales.
-    return (ultima.endswith("?") and not re.search(r"(?:fusion|merge)ó\b", ultima.lower())
-            and RE_PREGUNTA.fullmatch(forma(ultima[:-1])) is not None)
+def componer_pregunta(dueno, repo, n, rutas):
+    """La única pregunta que vale para fusionar: `preguntar` la escribe y `postura` exige que sea esta."""
+    nombre = repo if dueno.lower() == DUENO else f"{dueno}/{repo}"
+    return f"¿Fusiono {nombre}#{n}{', toca ' + ', '.join(rutas) if rutas else ''}?"
 
 
-def postura(pregunta, respuesta, pr, contexto):
-    """True si aprueba fusionar `pr`, False si dice otra cosa de ella y None si no habla de ella."""
+def postura(pregunta, respuesta, pr, contexto, valida):
+    """True si aprueba fusionar `pr`, False si dice otra cosa de ella y None si no habla de ella.
+
+    `valida` es la pregunta de `componer_pregunta` con las rutas que la PR toca ahora."""
     r, en_respuesta, en_pregunta = forma(respuesta), referencias(respuesta, contexto), referencias(pregunta, contexto)
     if en_respuesta and RE_ORDEN.fullmatch(r):
         return True if pr in en_respuesta else None
     if en_respuesta & {pr, (None, None, pr[2])}:
         return False
-    if pide_fusionar(pregunta):
-        # Si la pregunta es «¿La fusiono?», su contexto tiene que nombrar una sola PR.
-        ultima = referencias(pregunta.rpartition("¿")[2], contexto) or (en_pregunta if len(en_pregunta) == 1 else set())
-        if pr in ultima:
-            return not en_respuesta and RE_SI.fullmatch(r) is not None
+    if pregunta.strip().lower() == valida.lower():  # GitHub no distingue mayúsculas en `dueño/repo`
+        return not en_respuesta and RE_SI.fullmatch(r) is not None
     if pr in en_pregunta:
         return False
     if en_respuesta or en_pregunta:
@@ -142,7 +141,7 @@ def preguntas_de(datos, eventos):
     return []
 
 
-def evento_del_si(eventos, pr):
+def evento_del_si(eventos, pr, valida):
     """Id del evento donde Mario aprueba `pr`, si es lo último que dijo de ella."""
     contexto, vigente = set(), None
     for e in eventos:
@@ -152,7 +151,7 @@ def evento_del_si(eventos, pr):
                 contexto |= {r for r in referencias(datos[campo], contexto) if r[0]}
         if (e.get("actor") or {}).get("kind") != "owner" or not isinstance(datos.get("text"), str):
             continue
-        posturas = [postura(p, r, pr, contexto) for p, r in partes(datos, preguntas_de(datos, eventos))]
+        posturas = [postura(p, r, pr, contexto, valida) for p, r in partes(datos, preguntas_de(datos, eventos))]
         if False in posturas:
             vigente = None
         elif True in posturas:
@@ -176,6 +175,13 @@ def nombra(texto, ruta):
     if barra and "/" in base:
         barra = f"(?:{barra})?"
     return re.search(rf"(?<![\w./-]){re.escape(base)}{barra}(?![\w/*<{{-]|\.\w)", texto) is not None
+
+
+def tocadas(archivos, protegidas):
+    """Las rutas protegidas donde cae algún archivo, con barra final si son carpetas."""
+    bases = {r.rstrip("/") for r in protegidas}
+    carpetas = {b + "/" for b in bases if any(a.startswith(b + "/") for a in archivos)}
+    return sorted(bases.intersection(archivos) | carpetas)
 
 
 def sin_nombrar(archivos, protegidas, texto):
@@ -246,15 +252,20 @@ def rutas_protegidas(repo, rama):
     return rutas
 
 
-def comprobar_rutas(repo, n, pr, item, eventos):
+def archivos_de(repo, n, pr):
+    """Los archivos que cambia la PR. `gh pr diff` calla el nombre viejo de los renombrados y escapa las tildes: van de la API."""
+    nombres = ejecutar("gh", "pr", "diff", n, "-R", repo, "--name-only").splitlines()
     lineas = ejecutar("gh", "api", f"repos/{repo}/pulls/{n}/files?per_page=100", "--paginate", "--jq",
                       ".[] | [.filename, .previous_filename] | tojson").splitlines()
     cambios = [json.loads(linea) for linea in lineas if linea]
     if len(cambios) != pr["changedFiles"]:  # la API lista 3000 como mucho
         raise Error(f"la PR cambia {pr['changedFiles']} archivos y GitHub solo lista {len(cambios)}")
-    archivos = sorted({a for cambio in cambios for a in cambio if a})
+    return sorted({*filter(None, nombres), *(a for cambio in cambios for a in cambio if a)})
+
+
+def comprobar_rutas(archivos, protegidas, item, eventos):
     texto = "\n".join(t for e in eventos for t in textos(e.get("data")))
-    faltan = sin_nombrar(archivos, rutas_protegidas(repo, pr["baseRefName"]), texto)
+    faltan = sin_nombrar(archivos, protegidas, texto)
     if faltan:
         raise Error(f"la PR toca rutas protegidas que el item {item} no nombra antes del sí de Mario: "
                     f"{', '.join(faltan)}. Hay que nombrarlas en el item (cada archivo o su carpeta) y que Mario apruebe después")
@@ -288,20 +299,36 @@ def comprobar_veredicto(repo, n, head):
         raise Error(f"el veredicto es de {m.group(2)[:7]} y la PR va por {head[:7]}")
 
 
-def fusionar(item, dueno, repo, n):
+def leer_pr(dueno, repo, n):
+    """(PR abierta, archivos que cambia, rutas protegidas del repo, pregunta que vale ahora), si no hay freno."""
     nombre = f"{dueno}/{repo}"
     comprobar_freno(nombre)
-    eventos = orca("show", item)["events"]
-    evento = evento_del_si(eventos, (dueno.lower(), repo.lower(), int(n)))
-    if not evento:
-        raise Error(f"en el item {item} no hay un sí vigente de Mario para {nombre}#{n}. Vale, escrito por él en el "
-                    f"item: «Fusiona {nombre}#{n}»")
     pr = ver_pr(nombre, n)
     if pr["state"] != "OPEN" or pr["isDraft"]:
         raise Error(f"la PR no está lista: {'es un borrador' if pr['isDraft'] else pr['state']}")
+    archivos, protegidas = archivos_de(nombre, n, pr), rutas_protegidas(nombre, pr["baseRefName"])
+    return pr, archivos, protegidas, componer_pregunta(dueno, repo, n, tocadas(archivos, protegidas))
+
+
+def preguntar(item, dueno, repo, n):
+    pregunta = leer_pr(dueno, repo, n)[-1]
+    orca("set", item, "--status", "needs-you", "--comment", f"https://github.com/{dueno}/{repo}/pull/{n}",
+         "--ask", pregunta, "--option", "Sí")
+    return pregunta
+
+
+def fusionar(item, dueno, repo, n):
+    nombre = f"{dueno}/{repo}"
+    pr, archivos, protegidas, pregunta = leer_pr(dueno, repo, n)
+    eventos = orca("show", item)["events"]
+    evento = evento_del_si(eventos, (dueno.lower(), repo.lower(), int(n)), pregunta)
+    if not evento:
+        raise Error(f"en el item {item} no hay un sí vigente de Mario para {nombre}#{n}. La pregunta que vale ahora es "
+                    f"«{pregunta}»; si las rutas cambiaron después de preguntar, hay que volver a hacerla: "
+                    f"con-el-si.py preguntar --item {item} --pr {nombre}#{n}")
     head = pr["headRefOid"]
     hasta_el_si = eventos[:[e["id"] for e in eventos].index(evento) + 1]
-    comprobar_rutas(nombre, n, pr, item, hasta_el_si)
+    comprobar_rutas(archivos, protegidas, item, hasta_el_si)
     comprobar_ci(nombre, n)
     comprobar_veredicto(nombre, n, head)
     ejecutar("gh", "pr", "merge", n, "-R", nombre, "--squash", "--match-head-commit", head)
@@ -320,18 +347,23 @@ def anotar(item, nombre, n, evento):
 def main(argv):
     a = argparse.ArgumentParser(description="Fusiona una PR solo si Mario dijo que sí en un item de Orca.",
                                 allow_abbrev=False)
+    a.add_argument("orden", nargs="?", choices=["preguntar"], help="pide el sí en el item en vez de fusionar")
     a.add_argument("--item", required=True, metavar="<n>")
     a.add_argument("--pr", required=True, metavar="<dueño/repo#n>")
     op = a.parse_args(argv)
     m = RE_PR.fullmatch(op.pr)
     if not re.fullmatch(r"[1-9][0-9]*", op.item) or not m or m.group(2) in (".", ".."):
         a.error("--item es un número y --pr tiene la forma dueño/repo#n")
-    dueno, repo, n = m.groups()
+    dueno, repo, n = m.group(1) or DUENO, m.group(2), m.group(3)
     raras = (ValueError, KeyError, TypeError, AttributeError)
     try:
+        if op.orden == "preguntar":
+            print(f"Preguntado en el item {op.item}: {preguntar(op.item, dueno, repo, n)}")
+            return 0
         evento = fusionar(op.item, dueno, repo, n)
     except (Error, *raras) as e:
-        print(f"No se fusiona: {e if isinstance(e, Error) else f'respuesta inesperada ({e!r})'}", file=sys.stderr)
+        motivo = e if isinstance(e, Error) else f"respuesta inesperada ({e!r})"
+        print(f"No se {'pregunta' if op.orden else 'fusiona'}: {motivo}", file=sys.stderr)
         return 1
     try:
         anotar(op.item, f"{dueno}/{repo}", n, evento)
