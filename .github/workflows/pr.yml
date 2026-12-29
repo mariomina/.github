@@ -16,7 +16,8 @@ concurrency:
 # El job `pr` llama a la acción `acciones/pr`, que corre en este orden: título convencional, `Contrato de PR`
 # (`## Why`, `## What changed`, `## Verification`, según CommonMark), `Consistencia (nombres viejos y rutas)`
 # (`scripts/consistencia.py`), `Citas (enlace al punto exacto)` (`scripts/citas.py`), AGENTS.md, secretos, `Reglas resolubles` (`scripts/reglas.py`: las `regla` de
-# tipo check que la PR añade al registro de correcciones), `Sin marcas de conflicto` (ninguna línea abre un
+# tipo check que la PR añade al registro de correcciones), `Copia de registrar.py` (apagada por defecto; aquí
+# encendida: `scripts/copias_registrar.py`), `Sin marcas de conflicto` (ninguna línea abre un
 # `<<<<<<<` sin cerrar), `Lint` (ruff, solo si el repo tiene configuración de ruff) y CI de Python; después,
 # los tests de los scripts.
 jobs:
@@ -29,6 +30,8 @@ jobs:
           persist-credentials: false
       # Local: la PR prueba la acción de su propio head
       - uses: ./acciones/pr
+        with:
+          registrar-copia: "true"
       - name: Tests de los scripts
         if: ${{ !cancelled() }}
         run: python3 -B -m unittest discover -s scripts/tests -v
