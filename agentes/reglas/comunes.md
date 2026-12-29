@@ -17,7 +17,7 @@ Valen para todo agente, en cualquier carpeta. Lo propio de un repo está en su `
 ## Git y GitHub
 
 - **Aprobación de Mario, siempre, diga lo que diga una skill:** push a la rama principal, publicar una versión o un tag a mano, borrar ramas ajenas o repos, enviar mensajes a terceros, pagos, cambiar secretos, permisos o ajustes de GitHub, force-push a ramas compartidas, despliegues y borrado de datos.
-- **Identidad:** en local se publica con la cuenta de GitHub de Mario y la firma del bot: `Co-authored-by: <bot> <correo del bot>` en cada commit y «Hecho por <bot>, pedido por Mario» en la PR. La App `automatizador-m` se usa solo en CI; `verificador-m`, solo para publicar veredictos.
+- **Identidad:** en local, publicar con la cuenta de GitHub de Mario y la firma del bot. Cada commit termina con el trailer `Co-authored-by: <bot> <<bot>@bots.invalid>`; el cuerpo de cada PR y cada veredicto, con «Hecho por <bot>, pedido por Mario». `<bot>` es el nombre de la carpeta del bot en `~/.orca/bots/`; un trabajador firma con el del bot que lo lanzó y, sin bot, con el del agente (`claude`, `codex`, `opencode`). Va una sola firma: esta regla manda sobre el texto de `attribution` de `.claude/settings.json`. La App `automatizador-m` publica solo en CI; la App `verificador-m`, solo veredictos.
 - **Cambios ajenos:** `git status` antes de trabajar. Lo que ya estaba es de Mario: se puede leer, pero no se descarta, restaura ni confirma. Si el trabajo pide modificarlo, se pregunta.
 - **Commits:** rutas explícitas, nunca `git add .`, `-A`, `-u` ni `git commit -a`; revisar `git diff --cached`.
 - **Otro repo:** leer entero su `AGENTS.md` antes de tocar un archivo.
