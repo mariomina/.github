@@ -97,13 +97,28 @@ class Instalador(Casa):
     def test_reglas_del_nucleo_en_claude_frenan_las_comunes(self):
         nucleo = self.casa / ".claude/rules/mario-nucleo.md"
         nucleo.symlink_to(self.poner("nucleo.md", "núcleo"))
-        self.assertIn("comunes.md: no se instala", self.instalar())
+        self.assertIn("no se instala comunes.md", self.instalar())
         self.assertFalse((self.casa / ".claude/rules/comunes.md").exists())
         self.assertTrue((self.casa / ".claude/rules/pstack-models.md").is_symlink())
-        self.assertIn("comunes.md: no se instala", self.instalar("--comprobar", rc=1))
+        self.assertIn("no se instala comunes.md", self.instalar("--comprobar", rc=1))
         nucleo.unlink()
         self.instalar()
         self.assertTrue((self.casa / ".claude/rules/comunes.md").is_symlink())
+        self.instalar("--comprobar")
+
+    def test_agents_md_del_nucleo_en_opencode_frena_las_comunes(self):
+        def instrucciones():
+            return json.loads(self.leer(".config/opencode/opencode.json"))["instructions"]
+        comunes, pstack = "~/.agents/reglas/comunes.md", "~/.agents/reglas/pstack-models.md"
+        agents = self.casa / ".config/opencode/AGENTS.md"
+        agents.symlink_to(self.poner("mario-nucleo/main/REGLAS-GLOBALES.md", "núcleo"))
+        self.assertIn("no se instala comunes.md", self.instalar())
+        self.assertEqual(instrucciones(), [pstack])
+        self.assertIn("no se instala comunes.md", self.instalar("--comprobar", rc=1))
+        agents.unlink()
+        agents.symlink_to(self.poner("otro.md", "ajeno"))
+        self.instalar()
+        self.assertEqual(sorted(instrucciones()), [comunes, pstack])
         self.instalar("--comprobar")
 
     def test_agents_md_enlazado_no_se_toca(self):

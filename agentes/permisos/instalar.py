@@ -6,7 +6,8 @@
 
 Escribe solo lo suyo y conserva lo demás. Ejecutarlo dos veces deja lo mismo. Los archivos se calculan todos antes de
 escribir el primero: si uno no se puede leer, no se toca ninguno. Un agente sin carpeta de configuración se omite.
-Mientras Claude Code tenga rules/mario-nucleo.md no se le enlaza comunes.md: lo dice, y --comprobar sale con 1.
+Mientras Claude Code tenga rules/mario-nucleo.md, o el AGENTS.md de OpenCode sea un enlace a mario-nucleo, ese agente no
+recibe comunes.md: lo dice, y --comprobar sale con 1.
 """
 import json
 import os
@@ -41,6 +42,10 @@ class Plan:
             if ruta.is_dir() and not ruta.is_symlink():
                 raise Error(f"{ruta} es una carpeta")
             self.enlaces[ruta] = destino
+
+    def frenar(self, donde, nucleo):
+        self.frenados.append(f"{donde}: no se instala comunes.md mientras exista {nucleo}, porque sus reglas se "
+                             "contradicen. Al quitarlo, volver a ejecutar.")
 
     def pendientes(self):
         return [*self.textos, *self.enlaces]
@@ -120,8 +125,7 @@ def claude(plan, casa, d):
         for r in reglas():
             nucleo = carpeta / "mario-nucleo.md"
             if r.name == "comunes.md" and os.path.lexists(nucleo):
-                plan.frenados.append(f"{carpeta / r.name}: no se instala mientras exista {nucleo}, porque sus reglas se "
-                                     "contradicen. Al quitarlo, volver a ejecutar.")
+                plan.frenar(carpeta, nucleo)
             else:
                 plan.enlace(carpeta / r.name, r)
 
@@ -219,6 +223,11 @@ def opencode(plan, casa, d):
         return
     if (base / "opencode.jsonc").exists():
         raise Error(f"{base / 'opencode.jsonc'}: solo se sabe escribir opencode.json")
+    agentes = base / "AGENTS.md"
+    frenado = agentes.is_symlink() and "mario-nucleo" in f"{os.readlink(agentes)} {os.path.realpath(agentes)}"
+    if frenado:
+        plan.frenar(base / "opencode.json", f"el enlace {agentes} a mario-nucleo")
+    propias_md = [f"~/.agents/reglas/{r.name}" for r in reglas() if not (frenado and r.name == "comunes.md")]
 
     def cambio(datos):
         propias = reglas_opencode(d)
@@ -227,8 +236,7 @@ def opencode(plan, casa, d):
             raise Error("opencode.json: `permissions` no es una lista (formato V2)")
         datos["permissions"] = [r for r in permisos if r not in propias] + propias
         instrucciones = datos.setdefault("instructions", [])
-        if "~/.agents/reglas/*.md" not in instrucciones:
-            instrucciones.append("~/.agents/reglas/*.md")
+        instrucciones += [r for r in propias_md if r not in instrucciones]
     cambiar_json(plan, base / "opencode.json", cambio)
 
 
