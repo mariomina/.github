@@ -228,6 +228,11 @@ elif a[:2] == ["pr", "view"]:
 elif a[:2] == ["pr", "checks"]:
     print(json.dumps([{{"name": "c", "bucket": b}} for b in e["ci"]]))
     sys.exit(any(b != "pass" for b in e["ci"]))
+elif a[0] == "api" and "/issues?state=open" in a[1]:
+    if e["issues"] is None:
+        sys.exit("HTTP 502")
+    for i in e["issues"]:
+        print(json.dumps(i))
 elif a[0] == "api":
     for v in e["veredictos"]:
         print(json.dumps(v))
@@ -246,6 +251,10 @@ def veredicto(cual="PASS", head=HEAD, app=5854452, hora="1", editado=None):
             "updated_at": editado or hora}
 
 
+def issue(titulo, pr=False):
+    return {"title": titulo, "number": 9, "pr": pr}
+
+
 class ConElSi(Casa):
     def setUp(self):
         super().setUp()
@@ -254,7 +263,7 @@ class ConElSi(Casa):
 
     def pedir(self, *args, **cambios):
         estado = {"eventos": [evento("Fusiona o/r#5")], "ci": ["pass", "skipping"], "veredictos": [veredicto()],
-                  "fusiona": True, "comenta": True,
+                  "fusiona": True, "comenta": True, "issues": [issue("Arreglar el FRENO: del barrido")],
                   "pr": {"state": "OPEN", "isDraft": False, "headRefOid": HEAD, "mergeCommit": None}, **cambios}
         self.poner("estado.json", json.dumps(estado))
         self.poner("ordenes.txt", "")
@@ -294,6 +303,21 @@ class ConElSi(Casa):
             with self.subTest(nombre):
                 self.assertEqual(self.pedir(**cambios), 1, self.salida)
                 self.assertEqual(self.fusiones, [])
+
+    def test_con_freno_no_ejecuta_nada(self):
+        for issues, aviso in (([issue("otro"), issue("FRENO: incidente")], "freno activo en o/r#9: «FRENO: incidente»"),
+                              (None, "HTTP 502")):  # si no se puede comprobar, tampoco
+            with self.subTest(aviso):
+                self.assertEqual(self.pedir(issues=issues), 1)
+                self.assertIn(aviso, self.salida)
+                self.assertEqual([o[:2] for o in self.ordenes], [["gh", "api"]])  # solo la consulta del freno
+                self.assertIn("repos/o/r/issues?state=open", self.ordenes[0][2])
+
+    def test_sin_freno_fusiona_igual(self):
+        for issues in ([], [issue("otro")], [issue("FRENO: título de una PR", pr=True)]):
+            with self.subTest(issues):
+                self.assertEqual(self.pedir(issues=issues), 0, self.salida)
+                self.assertEqual(len(self.fusiones), 1)
 
     def test_pass_notes_y_un_fail_anterior_valen(self):
         self.assertEqual(self.pedir(veredictos=[veredicto("PASS+NOTES", hora="2"), veredicto("FAIL", hora="1")]), 0)

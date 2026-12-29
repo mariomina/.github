@@ -3,6 +3,9 @@
 
     python3 -I ~/.agents/permisos/con-el-si.py --item <n> --pr <dueño/repo#n>
 
+Freno de emergencia: con un issue abierto cuyo título empiece por «FRENO:» en el repo de la PR, no hace nada y lo dice.
+Si no se puede comprobar, tampoco. Reanudar es cerrar el issue.
+
 Exige, en este orden: un evento del item con `actor.kind` igual a `owner` que apruebe esa PR; la PR abierta y el CI en
 verde; y que el último veredicto de verificador-m sea PASS o PASS+NOTES sobre el commit actual. Entonces la fusiona
 (squash, solo si el commit sigue siendo el mismo) y deja en el item un comentario con el commit.
@@ -24,6 +27,7 @@ import sys
 import unicodedata
 
 DUENO = "mariomina"
+FRENO = "FRENO:"  # el mismo prefijo que scripts/github_pendientes.py
 APP_VERIFICADOR = 5854452  # la misma App que publica con verificador-m/comentar.py
 
 NOMBRE = r"[A-Za-z0-9._-]+"
@@ -124,6 +128,14 @@ def orca(*args):
     return datos["result"]
 
 
+def comprobar_freno(repo):
+    lineas = ejecutar("gh", "api", f"repos/{repo}/issues?state=open&per_page=100", "--paginate", "--jq",
+                      '.[] | {title, number, pr: has("pull_request")} | tojson').splitlines()
+    for i in (json.loads(linea) for linea in lineas if linea):
+        if i["title"].startswith(FRENO) and not i["pr"]:
+            raise Error(f"freno activo en {repo}#{i['number']}: «{i['title']}». Se reanuda al cerrar ese issue")
+
+
 def ver_pr(repo, n):
     return json.loads(ejecutar("gh", "pr", "view", n, "-R", repo, "--json", "state,isDraft,headRefOid,mergeCommit"))
 
@@ -158,6 +170,7 @@ def comprobar_veredicto(repo, n, head):
 
 def fusionar(item, dueno, repo, n):
     nombre = f"{dueno}/{repo}"
+    comprobar_freno(nombre)
     evento = evento_del_si(orca("show", item)["events"], (dueno.lower(), repo.lower(), int(n)))
     if not evento:
         raise Error(f"en el item {item} no hay un sí vigente de Mario para {nombre}#{n}. Vale, escrito por él en el "
