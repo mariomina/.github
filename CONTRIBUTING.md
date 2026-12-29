@@ -41,6 +41,6 @@ Solo `area/<x>`, una por issue: la carpeta donde cae el cambio. El tipo va en el
 
 | Repo | Áreas | Fuente |
 |---|---|---|
-| `.github` | `scripts`, `acciones`, `plantillas`, `ci` | Carpetas `scripts/` y `acciones/`; `plantillas` = `.github/ISSUE_TEMPLATE/` y los documentos base de la raíz; `ci` = `.github/workflows/` y `dependabot.yml` |
+| `.github` | `scripts`, `acciones`, `plantillas`, `ci` | Carpetas `scripts/` (con `agentes/`) y `acciones/`; `plantillas` = `.github/ISSUE_TEMPLATE/` y los documentos base de la raíz; `ci` = `.github/workflows/` y `dependabot.yml` |
 
 Un repo sin fila usa las carpetas de primer nivel de su raíz, más `ci`. Un área nueva entra aquí por PR y después se crea la etiqueta.
