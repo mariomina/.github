@@ -1,12 +1,21 @@
 #!/usr/bin/env python3
-"""Publica un veredicto en una PR como la GitHub App `verificador-m`, y nada más.
+"""Publica un veredicto en una PR como la GitHub App `verificador-m`: el comentario y el status de su commit.
 
-El veredicto lleva una identidad distinta de la del autor de la PR (Mario, 2026-12-28). Por cada comentario pide a
-GitHub un token nuevo, limitado al repo de esa PR y a `pull_requests: write`. Antes de usarlo comprueba en la respuesta
-que GitHub lo limitó a eso. El token no se imprime, no se guarda y no pasa a otro programa.
+El veredicto lleva una identidad distinta de la del autor de la PR (Mario, 2026-12-28). Por cada veredicto pide a
+GitHub dos tokens nuevos, limitados al repo de esa PR: uno con `pull_requests: write` para el comentario y otro con
+`statuses: write` para el status. Antes de usarlos comprueba en la respuesta que GitHub los limitó a eso. Los tokens no
+se imprimen, no se guardan y no pasan a otro programa.
+
+El status se llama `verificador-m` y va en el commit de «Head verificado»: `success` con PASS o PASS+NOTES, `failure`
+con FAIL. Salen de las dos primeras líneas del archivo, que deben tener esta forma exacta:
+      ## Veredicto: PASS|PASS+NOTES|FAIL
+      Head verificado: <SHA de 40>
+Se publica después del comentario. Si no se puede (la App no tiene el permiso, el SHA no existe, el texto no tiene esa
+forma), el comentario queda publicado, avisa por stderr y sale con 0.
 
 La clave de la App sale del llavero (`service=mario-home-github-app`, `account=verificador`) por `secret-tool`. Sin
-clave, sin repo o con cualquier otro fallo, sale con error y no publica: no lee `GH_TOKEN` ni usa la sesión de `gh`.
+clave, sin repo o con cualquier otro fallo antes del comentario, sale con error y no publica: no lee `GH_TOKEN` ni usa
+la sesión de `gh`.
 
 Uso:  python3 -I comentar.py <dueño>/<repo>#<n> --archivo veredicto.md     imprime la URL del comentario
 Instalar o actualizar (desde la raíz del repo, en `main`):
@@ -34,10 +43,16 @@ from pathlib import Path
 
 APP_ID = "5854452"  # verificador-m
 CUENTA_LLAVERO = ("service", "mario-home-github-app", "account", "verificador")
-PERMISOS = {"pull_requests": "write"}
-PERMISOS_ACEPTADOS = {**PERMISOS, "metadata": "read"}
+# Un token por permiso: GitHub rechaza entera la petición de un token con un permiso que la App no tiene, y así la falta
+# de `statuses` no impide el comentario.
+PERMISOS_COMENTARIO = {"pull_requests": "write"}
+PERMISOS_STATUS = {"statuses": "write"}
+CONTEXTO = "verificador-m"
+ESTADOS = {"PASS": "success", "PASS+NOTES": "success", "FAIL": "failure"}
 API = "https://api.github.com"
 RE_PR = re.compile(r"([A-Za-z0-9-]+)/([A-Za-z0-9._-]+)#([1-9][0-9]*)")
+RE_VEREDICTO = re.compile(r"## Veredicto: (PASS|PASS\+NOTES|FAIL)[ \t]*\r?\n"
+                          r"Head verificado: ([0-9a-f]{40})[ \t]*(?:\r?\n|\Z)")
 
 
 class ErrorVerificador(Exception):
@@ -50,6 +65,15 @@ def leer_pr(texto):
     if not m or m.group(2) in (".", ".."):
         raise ErrorVerificador(f"«{texto}» no es una PR con su repo: se espera <dueño>/<repo>#<n>")
     return f"{m.group(1)}/{m.group(2)}", int(m.group(3))
+
+
+def leer_veredicto(texto):
+    """(veredicto, SHA verificado) de las dos primeras líneas del comentario."""
+    m = RE_VEREDICTO.match(texto)
+    if not m:
+        raise ErrorVerificador("las dos primeras líneas no son «## Veredicto: PASS|PASS+NOTES|FAIL» y "
+                               "«Head verificado: <SHA de 40>»")
+    return m.groups()
 
 
 def clave():
@@ -113,17 +137,17 @@ def api(metodo, ruta, credencial, cuerpo=None):
         raise ErrorVerificador(f"sin respuesta válida de GitHub a {metodo} {ruta} ({type(e).__name__})") from None
 
 
-def token(repo):
-    """Un token de instalación que solo sirve para comentar en las PR de `repo`."""
+def token(repo, pedidos):
+    """Un token de instalación que solo sirve para `repo` y solo tiene los permisos `pedidos`."""
     firma = jwt(clave())
     instalacion = api("GET", f"/repos/{repo}/installation", firma)["id"]
     r = api("POST", f"/app/installations/{instalacion}/access_tokens", firma,
-            {"repositories": [repo.split("/")[1]], "permissions": PERMISOS})
+            {"repositories": [repo.split("/")[1]], "permissions": pedidos})
     repos = [x["full_name"].lower() for x in r.get("repositories") or []]
     if repos != [repo.lower()]:
         raise ErrorVerificador(f"GitHub no limitó el token a {repo}: no se usa")
     permisos = r.get("permissions") or {}
-    if not PERMISOS.items() <= permisos.items() <= PERMISOS_ACEPTADOS.items():
+    if not pedidos.items() <= permisos.items() <= {**pedidos, "metadata": "read"}.items():
         raise ErrorVerificador("GitHub no dio al token los permisos pedidos, y solo esos: no se usa")
     return r["token"]
 
@@ -133,7 +157,16 @@ def comentar(pr, texto):
     repo, numero = leer_pr(pr)
     if not texto.strip():
         raise ErrorVerificador("el comentario está vacío")
-    return api("POST", f"/repos/{repo}/issues/{numero}/comments", token(repo), {"body": texto})["html_url"]
+    return api("POST", f"/repos/{repo}/issues/{numero}/comments", token(repo, PERMISOS_COMENTARIO),
+               {"body": texto})["html_url"]
+
+
+def publicar_status(pr, texto, url):
+    """Marca el commit verificado con el veredicto de `texto`; el status enlaza al comentario `url`."""
+    repo, _ = leer_pr(pr)
+    veredicto, sha = leer_veredicto(texto)
+    api("POST", f"/repos/{repo}/statuses/{sha}", token(repo, PERMISOS_STATUS), {
+        "state": ESTADOS[veredicto], "context": CONTEXTO, "description": f"Veredicto: {veredicto}", "target_url": url})
 
 
 def main(argv=None):
@@ -142,13 +175,20 @@ def main(argv=None):
     p.add_argument("--archivo", required=True, type=Path, help="archivo con el texto del comentario")
     a = p.parse_args(argv)
     try:
-        print(comentar(a.pr, a.archivo.read_text(encoding="utf-8")))
+        texto = a.archivo.read_text(encoding="utf-8")
+        url = comentar(a.pr, texto)
     except (OSError, UnicodeDecodeError) as e:
         print(f"verificador-m: no se puede leer {a.archivo} ({type(e).__name__}). No se publicó nada.", file=sys.stderr)
         return 1
     except ErrorVerificador as e:
         print(f"verificador-m: {e}. No se publicó nada.", file=sys.stderr)
         return 1
+    print(url)
+    try:
+        publicar_status(a.pr, texto, url)
+    except ErrorVerificador as e:
+        print(f"verificador-m: aviso: el comentario está publicado, pero el status «{CONTEXTO}» no: {e}. Si GitHub "
+              "respondió 403 o 422, puede faltar el permiso «Commit statuses: write» de la App.", file=sys.stderr)
     return 0
 
 
