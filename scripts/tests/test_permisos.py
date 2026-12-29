@@ -2,6 +2,7 @@
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -137,8 +138,23 @@ class Instalador(Casa):
     def test_codex_deniega_cada_orden(self):
         self.instalar()
         reglas = self.leer(".codex/rules/agents-ordenes.rules")
-        self.assertEqual(reglas.count('decision = "forbidden"'), 12)
-        self.assertIn('pattern = ["gh", "pr", "merge"]', reglas)
+        patrones = [json.loads(p) for p in re.findall(r"pattern = (\[.*?\])", reglas)]
+        self.assertEqual(len(patrones), reglas.count('decision = "forbidden"'))
+        api = ["gh api -X DELETE repos/o/r", "gh api repos/a/b -X DELETE", "gh api repos/a/b -f a=b --method PATCH",
+               "gh api -XPUT repos/a/b", "gh api repos/a/b --method=DELETE"]
+        # Codex mira solo el principio: con algo entre `push` y la opción, no la ve.
+        casos = {o: True for o in [*DENEGADAS, *api, "gh api repos/o/r"]}
+        casos.update(dict.fromkeys(("git push origin x --force", "git push origin x -f", "git push -u origin main",
+                                    "git push origin --tags"), False))
+        casos.update({o: False for o in PERMITIDAS if not o.startswith("gh api")})
+        codex = shutil.which("codex")  # en el CI no está: allí se compara el principio aquí
+        for orden, deniega in casos.items():
+            palabras = orden.split()
+            self.assertEqual(any(palabras[:len(p)] == p for p in patrones), deniega, orden)
+            if codex and orden.startswith("gh"):
+                p = subprocess.run([codex, "execpolicy", "check", "-r", str(self.casa / ".codex/rules/agents-ordenes.rules"),
+                                    "--", *palabras], capture_output=True, text=True)
+                self.assertEqual(json.loads(p.stdout).get("decision") == "forbidden", deniega, (orden, p.stderr))
 
 
 class Hook(Casa):
@@ -233,6 +249,11 @@ elif a[0] == "api" and "/issues?state=open" in a[1]:
         sys.exit("HTTP 502")
     for i in e["issues"]:
         print(json.dumps(i))
+elif a[0] == "api" and "/files?" in a[1]:
+    for f in e["archivos"]:
+        print(json.dumps(f if isinstance(f, list) else [f, None]))
+elif a[0] == "api" and "/contents/AGENTS.md?ref=main" in a[1]:
+    sys.exit(e["agents"]) if e["agents"].startswith("gh:") else print(e["agents"])
 elif a[0] == "api":
     for v in e["veredictos"]:
         print(json.dumps(v))
@@ -241,9 +262,15 @@ elif a[:2] == ["pr", "merge"]:
 """
 
 
-def evento(texto, actor="owner", pregunta=None, id="e9"):
-    datos = {"text": texto, **({"answeredText": pregunta} if pregunta else {})}
-    return {"id": id, "kind": "commented", "actor": {"kind": actor}, "data": datos}
+def evento(texto, actor="owner", id="e9", **datos):
+    return {"id": id, "kind": "commented", "actor": {"kind": actor}, "data": {"text": texto, **datos}}
+
+
+def respuesta(texto, *preguntas, **datos):
+    """La pregunta de un bot y la respuesta de Mario, con los campos que da `orca bot item show --json`."""
+    ask = {"questions": [{"prompt": p, "options": [{"label": "Sí"}, {"label": "No"}], "recommended": 0} for p in preguntas]}
+    return [evento("Contexto.\n\n" + "\n".join(preguntas), "bot", id="e8", ask=ask),
+            evento(texto, requestId="needs-you:e8:0", answers="e8", **datos)]
 
 
 def veredicto(cual="PASS", head=HEAD, app=5854452, hora="1", editado=None):
@@ -262,9 +289,11 @@ class ConElSi(Casa):
             self.poner(f"bin/{nombre}", FALSO.format(python=sys.executable, casa=str(self.casa), fusion=FUSION)).chmod(0o755)
 
     def pedir(self, *args, **cambios):
-        estado = {"eventos": [evento("Fusiona o/r#5")], "ci": ["pass", "skipping"], "veredictos": [veredicto()],
+        archivos = cambios.get("archivos", ["README.md"])
+        estado = {"archivos": archivos, "agents": "gh: Not Found (HTTP 404)", "eventos": [evento("Fusiona o/r#5")], "ci": ["pass", "skipping"], "veredictos": [veredicto()],
                   "fusiona": True, "comenta": True, "issues": [issue("Arreglar el FRENO: del barrido")],
-                  "pr": {"state": "OPEN", "isDraft": False, "headRefOid": HEAD, "mergeCommit": None}, **cambios}
+                  "pr": {"state": "OPEN", "isDraft": False, "headRefOid": HEAD, "mergeCommit": None,
+                         "baseRefName": "main", "changedFiles": len(archivos)}, **cambios}
         self.poner("estado.json", json.dumps(estado))
         self.poner("ordenes.txt", "")
         p = subprocess.run([sys.executable, "-I", str(self.casa / ".agents/permisos/con-el-si.py"),
@@ -319,6 +348,58 @@ class ConElSi(Casa):
                 self.assertEqual(self.pedir(issues=issues), 0, self.salida)
                 self.assertEqual(len(self.fusiones), 1)
 
+    AGENTS = ("- Rutas protegidas (las fusiona Mario, `CONTRIBUTING.md`): `AGENTS.md`, `scripts/` y `git/`, por el CI.\n"
+              "- Otra regla con `docs/`.")
+
+    def test_ruta_protegida_nombrada_fusiona(self):
+        si, ci = evento("Fusiona o/r#5"), ".github/workflows/ci.yml"
+        casos = {
+            "la carpeta, en el comentario de un bot": ([ci], [evento("Toca `.github/workflows/`.", "bot"), si]),
+            "la carpeta sin barra, en el sí": ([ci], [evento("Fusiona o/r#5, toca .github/workflows")]),
+            "el archivo": ([ci], [evento(f"Cambia {ci}.", "bot"), si]),
+            "en la descripción": (["scripts/a.py", "scripts/b/c.py"], [
+                {"id": "e1", "kind": "made", "actor": {"kind": "bot"}, "data": {"description": "Cambia scripts/"}}, si]),
+            "en la pregunta": (["scripts/a.py"], respuesta("Sí", "¿Fusiono o/r#5, que toca scripts/a.py?")),
+            "no toca ninguna": (["docs/a.md", "CONTRIBUTING.md", "scripts.md", "x/AGENTS.md"], [si]),
+        }
+        for nombre, (archivos, eventos) in casos.items():
+            with self.subTest(nombre):
+                self.assertEqual(self.pedir(archivos=archivos, eventos=eventos, agents=self.AGENTS), 0, self.salida)
+                self.assertEqual(len(self.fusiones), 1)
+
+    def test_ruta_protegida_sin_nombrar_no_fusiona(self):
+        si, ci = evento("Fusiona o/r#5"), ".github/workflows/ci.yml"
+        casos = {
+            "no la nombra": ([ci], [si], ci),
+            "la palabra no es la ruta": (["scripts/a.py"], [evento("Cambia los scripts.", "bot"), si], "scripts/a.py"),
+            "nombra otra": ([ci, "scripts/a.py"], [evento("Toca .github/workflows/", "bot"), si], "scripts/a.py"),
+            "nombra otro archivo de la carpeta": ([ci], [evento("Toca .github/workflows/otro.yml", "bot"), si], ci),
+            "nombrada después del sí": ([ci], [si, evento("Toca .github/workflows/", "bot", id="e10")], ci),
+            "solo en un enlace": ([ci], [{**evento("Mira", "bot"), "data": {"links": [ci]}}, si], ci),
+            "renombrada desde ella": ([["a.py", "scripts/a.py"]], [si], "scripts/a.py"),
+        }
+        for nombre, (archivos, eventos, falta) in casos.items():
+            with self.subTest(nombre):
+                self.assertEqual(self.pedir(archivos=archivos, eventos=eventos, agents=self.AGENTS), 1)
+                self.assertIn("rutas protegidas que el item 7 no nombra", self.salida)
+                self.assertIn(falta, self.salida)
+                self.assertEqual(self.fusiones, [])
+
+    def test_rutas_protegidas_ante_la_duda_no_fusiona(self):
+        pr = {"state": "OPEN", "isDraft": False, "headRefOid": HEAD, "baseRefName": "main", "changedFiles": 3001}
+        for cambios, aviso in (({"agents": "gh: HTTP 502"}, "HTTP 502"), ({"pr": pr}, "3001 archivos"),
+                               ({"agents": "- Rutas protegidas: las de siempre."}, "no se entiende")):
+            with self.subTest(aviso):
+                self.assertEqual(self.pedir(**cambios), 1)
+                self.assertIn(aviso, self.salida)
+                self.assertEqual(self.fusiones, [])
+        # Sin AGENTS.md, los workflows siguen protegidos.
+        self.assertEqual(self.pedir(archivos=[".github/workflows/ci.yml"]), 1)
+        # Con freno, nombrar la ruta no cambia nada.
+        self.assertEqual(self.pedir(archivos=["AGENTS.md"], eventos=[evento("Fusiona o/r#5 (AGENTS.md)")],
+                                    issues=[issue("FRENO: x")]), 1)
+        self.assertEqual(len(self.ordenes), 1)
+
     def test_pass_notes_y_un_fail_anterior_valen(self):
         self.assertEqual(self.pedir(veredictos=[veredicto("PASS+NOTES", hora="2"), veredicto("FAIL", hora="1")]), 0)
 
@@ -342,20 +423,40 @@ class Aprobacion(unittest.TestCase):
 
     def test_frases_que_aprueban(self):
         for texto in ("Fusiona mariomina/.github#5", "Sí, fusiónala: https://github.com/mariomina/.github/pull/5",
+                      "Sí, apruebo fusionar .github#5 y .github#6", "La .github#5, aprobada", "Sí.\nFusiona .github#5, por favor",
+                      "Fusiona .github#5, toca `AGENTS.md`, scripts/ y agentes/.", "Fusiona .github#5 (.github/workflows/)",
                       "Apruebo la PR .github#5.", "Aprobada mariomina/.GitHub#5", "mergea .github#5 cuando esté en verde"):
             self.assertEqual(self.aprueba(evento(texto)), "e9", texto)
-        for respuesta in ("Sí", "si, hazla", "Dale", "Sí, fusiona"):
-            self.assertEqual(self.aprueba(evento(respuesta, pregunta="¿Fusiono mariomina/.github#5?")), "e9", respuesta)
+        for texto in ("Sí", "si, hazla", "Dale", "Sí, fusiona", "Sí, fusiónala.", "Apruebo"):
+            for pregunta in ("¿Fusiono mariomina/.github#5?", "¿Apruebas fusionar .github#5, que toca `scripts/`?",
+                             "La .github#5 tiene el CI en verde. ¿La fusiono?"):
+                # Orca copia la pregunta en `answeredText` solo a veces.
+                for copia in ({}, {"answeredText": pregunta}):
+                    self.assertEqual(self.aprueba(*respuesta(texto, pregunta, **copia)), "e9", (pregunta, texto))
 
     def test_frases_que_no_aprueban(self):
         for texto in ("Sí", "Mira .github#5", "No fusiones .github#5", "¿Puedes fusionar .github#5?", "Fusiona .github#55",
                       "Fusiona escala/.github#5", "Fusiona x.github#5", "Fusiona #5", "Todavía no apruebo .github#5"):
             self.assertIsNone(self.aprueba(evento(texto)), texto)
-        for pregunta, respuesta in (("¿Reviso .github#5?", "Sí"), ("¿Dejo .github#5 sin fusionar?", "Sí"),
-                                    ("¿Cierro .github#5, que fusiona dos listas?", "Sí"),
-                                    ("¿Fusiono .github#5?", "No"), ("¿Fusiono .github#5?", "Luego lo veo"),
-                                    ("¿Fusiono .github#5?", "Sí, pero solo .github#6")):
-            self.assertIsNone(self.aprueba(evento(respuesta, pregunta=pregunta)), (pregunta, respuesta))
+        for pregunta, texto in (("¿Reviso .github#5?", "Sí"), ("¿Dejo .github#5 sin fusionar?", "Sí"),
+                                ("¿Cierro .github#5, que fusiona dos listas?", "Sí"), ("¿Se fusionó .github#5?", "Sí"),
+                                ("¿Fusionó .github#5?", "Sí"),
+                                ("¿Fusiono .github#5 o la cierro?", "Sí"), ("¿Fusiono .github#5 antes de la revisión?", "Sí"),
+                                ("Van .github#5 y .github#6. ¿La fusiono?", "Sí"), ("¿Fusiono .github#6?", "Sí"),
+                                ("¿Fusiono .github#5?", "No"), ("¿Fusiono .github#5?", "Luego lo veo"),
+                                ("¿Fusiono .github#5?", "Sí, cuando acabe la revisión"), ("¿Fusiono .github#5?", "Sí?"),
+                                ("¿Fusiono .github#5?", "Sí, pero solo .github#6")):
+            self.assertIsNone(self.aprueba(*respuesta(texto, pregunta)), (pregunta, texto))
+
+    def test_solo_vale_un_si_explicito(self):
+        si = evento("Fusiona .github#5", id="e1")
+        for texto in ("Antes de fusionar .github#5 quiero ver el eval", "Hay un conflicto de merge en .github#5, arréglalo",
+                      "Fusiona .github#5 cuando se fusione la .github#6", "Revisa qué fusiona .github#5 con la #6",
+                      "Quiero entender cómo se fusiona .github#5", "La .github#5 fusiona dos reglas; explícame cuáles",
+                      "Fusiona .github#5 si pasa el eval", "Fusiona .github#5. Espera al eval", "Fusiona .github#5, pero luego",
+                      "Fusiona las listas de .github#5", "Apruebo el plan de .github#5", "Fusionaría .github#5"):
+            self.assertIsNone(self.aprueba(evento(texto)), texto)
+            self.assertIsNone(self.aprueba(si, evento(texto)), f"anula el sí anterior: {texto}")
 
     def test_numero_a_secas_vale_si_no_es_ambiguo(self):
         nombra, si = evento("Lista mariomina/.github#5", "bot"), evento("Fusiona la #5")
@@ -365,15 +466,25 @@ class Aprobacion(unittest.TestCase):
 
     def test_manda_lo_ultimo_que_dijo_mario(self):
         si = evento("Fusiona .github#5", id="e1")
-        for no in ("No, espera con .github#5", "No fusiones nada todavía"):
-            self.assertIsNone(self.aprueba(si, evento(no, id="e2")), no)
+        for no in ("No, espera con .github#5", "Para eso", "Alto"):
+            self.assertIsNone(self.aprueba(si, evento(no)), no)
+        for freno in ("No", "Espera", "Esperad", "Cancela", "Anula", "Retira", "Detén"):
+            self.assertIsNone(self.aprueba(si, evento(f"{freno} eso")), freno)
+        for duda in ("no", "ni", "nunca", "tampoco", "sin", "espera", "esperad", "todavía", "aún", "cancela", "anula",
+                     "retira", "detén", "antes"):
+            self.assertIsNone(self.aprueba(si, evento(f"Sobre lo de fusionar: {duda} de eso")), duda)
+        for otra in ("¿Cierro .github#5?", "¿Fusiono .github#5?"):
+            self.assertIsNone(self.aprueba(si, *respuesta("Mejor lo vemos", otra)), otra)
+        self.assertEqual(self.aprueba(si, evento("Gracias"), *respuesta("No", "¿Hago el informe?")), "e1")
         self.assertEqual(self.aprueba(si, evento("No la fusiones", "bot"), evento("No toques .github#6")), "e1")
         self.assertEqual(self.aprueba(evento("No fusiones .github#5"), si), "e1")
 
     def test_varias_preguntas(self):
-        preguntas = "¿Fusiono .github#5?\n¿Fusiono .github#6?"
-        self.assertEqual(self.aprueba(evento("¿Fusiono .github#5? → Sí\n¿Fusiono .github#6? → No", pregunta=preguntas)), "e9")
-        self.assertIsNone(self.aprueba(evento("¿Fusiono .github#5? → No\n¿Fusiono .github#6? → Sí", pregunta=preguntas)))
+        p5, p6 = "¿Fusiono .github#5?", "¿Fusiono .github#6?"
+        for texto, vale in ((f"{p5} → Sí\n{p6} → No", "e9"), (f"{p5} → No\n{p6} → Sí", None), ("Sí", None),
+                            (f"{p5} → Sí\npero espera al eval\n{p6} → Sí", None)):
+            self.assertEqual(self.aprueba(*respuesta(texto, p5, p6)), vale, texto)
+
 
 
 if __name__ == "__main__":

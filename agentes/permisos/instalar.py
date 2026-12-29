@@ -123,13 +123,15 @@ def ordenes_claude(plan, casa, d):
 
 
 def ordenes_codex(plan, casa, d):
-    """Codex compara el principio de la orden, sin comodines: `git push origin x --force` se le escapa."""
+    """Codex compara el principio de la orden, sin comodines: `git push origin x --force` se le escapa.
+
+    En `gh api` el método va en cualquier sitio, así que se deniega entero, también para leer."""
     base = casa / ".codex"
     if not base.is_dir():
         return
     lineas = ["# Lo escribe ~/.agents/permisos/instalar.py a partir de denegar.json."]
-    for o in d["ordenes"]:
-        palabras = json.dumps([p for p in o.split() if p != "*"])
+    patrones = [["gh", "api"] if o.startswith("gh api ") else [p for p in o.split() if p != "*"] for o in d["ordenes"]]
+    for palabras in dict.fromkeys(map(json.dumps, patrones)):
         lineas.append(f'prefix_rule(pattern = {palabras}, decision = "forbidden", '
                       'justification = "Pide el sí directo de Mario; una PR se fusiona con con-el-si.py")')
     plan.texto(base / "rules/agents-ordenes.rules", "\n".join(lineas) + "\n")
