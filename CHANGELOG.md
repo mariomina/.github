@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.29.0](https://github.com/mariomina/.github/compare/v1.28.0...v1.29.0) (2026-12-29)
+
+
+### Novedades
+
+* **agentes:** reglas y permisos comunes para los cuatro agentes ([#134](https://github.com/mariomina/.github/issues/134)) ([df1f0d5](https://github.com/mariomina/.github/commit/df1f0d5c736e12a9f5bb5d082697e2124e6f2242))
+
 ## [1.28.0](https://github.com/mariomina/.github/compare/v1.27.0...v1.28.0) (2026-12-29)
 
 
