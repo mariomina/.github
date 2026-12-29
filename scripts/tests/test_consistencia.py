@@ -104,6 +104,59 @@ class Rutas(unittest.TestCase):
         self.assertEqual(self.rutas("`scripts/falta.py`", archivo="a.py"), [])
 
 
+class SalidaBmad(unittest.TestCase):
+    """Nota N1 de mariomina/mario-plantilla-repo#35: con la salida en `docs/`, una historia hacía fallar el CI."""
+    HISTORIA = "initiative-x/tickets/epic-y/tickets/story-z.md"
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.raiz = Path(tmp.name)
+        (self.raiz / "src").mkdir()
+        self.config("_bmad/config.toml", "{project-root}/_bmad-output")
+        self.config("_bmad/custom/config.toml", "{project-root}/docs")
+
+    def config(self, ruta, carpeta):
+        (self.raiz / ruta).parent.mkdir(parents=True, exist_ok=True)
+        (self.raiz / ruta).write_text(f'[core]\noutput_folder = "{carpeta}"\n', encoding="utf-8")
+
+    def errores(self, archivo):
+        return len(revisar(archivo, "Crear `src/nuevo.py`", raiz=self.raiz))
+
+    def test_una_historia_puede_nombrar_un_archivo_por_crear(self):
+        self.assertEqual(self.errores(f"docs/{self.HISTORIA}"), 0)
+
+    def test_lo_que_escribe_bmad_se_ignora(self):
+        for archivo in ("epic-y/epic-y.md", "program-p/program-p.md", "backlog/bug-a.md", "raw/a.md", "notes/a.md",
+                        "eval-reports/a.md", "prd-x/prd-x.md", "plan-a.md", "deferred-work.md"):
+            self.assertEqual(self.errores(f"docs/{archivo}"), 0, archivo)
+
+    def test_el_resto_de_docs_se_mira(self):
+        for archivo in ("docs/guia.md", "docs/historias/1-1.md", "docs/sub/initiative-x/a.md", "docs/prd-x/otro.md",
+                        "otra/initiative-x/a.md", "initiative-x/a.md"):
+            self.assertEqual(self.errores(archivo), 1, archivo)
+
+    def test_la_carpeta_sale_de_la_configuracion(self):
+        self.config("_bmad/custom/config.toml", "planes")
+        self.assertEqual(self.errores(f"planes/{self.HISTORIA}"), 0)
+        self.assertEqual(self.errores(f"docs/{self.HISTORIA}"), 1)
+
+    def test_sin_override_manda_config_toml(self):
+        (self.raiz / "_bmad/custom/config.toml").unlink()
+        self.config("_bmad/config.toml", "{project-root}/docs")
+        self.assertEqual(self.errores(f"docs/{self.HISTORIA}"), 0)
+
+    def test_sin_bmad_se_mira_todo_docs(self):
+        for ruta in consistencia.CONFIG_BMAD:
+            (self.raiz / ruta).unlink()
+        self.assertEqual(self.errores(f"docs/{self.HISTORIA}"), 1)
+
+    def test_toml_roto_falla_nombrando_el_archivo(self):
+        (self.raiz / "_bmad/custom/config.toml").write_text("[core", encoding="utf-8")
+        with self.assertRaisesRegex(SystemExit, "file=_bmad/custom/config.toml"):
+            self.errores("docs/guia.md")
+
+
 class Local(unittest.TestCase):
     def correr(self, texto):
         with tempfile.TemporaryDirectory() as tmp:
