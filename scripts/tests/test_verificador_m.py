@@ -31,9 +31,11 @@ URL = "https://github.com/mariomina/uno/pull/5#issuecomment-1"
 
 
 class GitHubFalso:
-    """Sustituye a `urlopen`. Guarda las peticiones, los comentarios y los statuses publicados."""
+    """Sustituye a `urlopen`. Guarda las peticiones, los comentarios y los statuses publicados.
 
-    def __init__(self, sin_limitar=False, permisos=None, rechazo=None, permisos_app=PERMISOS_APP, rechazo_status=None):
+    `sin_limitar`: los permisos cuyo token GitHub da para todos los repos, aunque se pida para uno."""
+
+    def __init__(self, sin_limitar=(), permisos=None, rechazo=None, permisos_app=PERMISOS_APP, rechazo_status=None):
         self.sin_limitar, self.permisos, self.rechazo = sin_limitar, permisos, rechazo
         self.permisos_app, self.rechazo_status = permisos_app, rechazo_status
         self.peticiones, self.tokens, self.comentarios, self.statuses = [], {}, [], []
@@ -54,7 +56,8 @@ class GitHubFalso:
         if ruta == "/app/installations/7/access_tokens":
             if any(self.permisos_app.get(k) not in (v, "write") for k, v in cuerpo.get("permissions", {}).items()):
                 return 422, {}
-            pedidos = None if self.sin_limitar else cuerpo.get("repositories")
+            sin_limitar = any(k in self.sin_limitar for k in cuerpo.get("permissions", {}))
+            pedidos = None if sin_limitar else cuerpo.get("repositories")
             repos = [r for r in INSTALADOS if pedidos is None or r.split("/")[1] in pedidos]
             permisos = self.permisos if self.permisos is not None else {**cuerpo.get("permissions", self.permisos_app), "metadata": "read"}
             tok = f"TOKEN-{len(self.tokens)}"
@@ -155,7 +158,7 @@ class RepoLimitado(Base):
         self.assertEqual([r for r, _, _ in self.github.comentarios], ["mariomina/uno"])
 
     def test_un_token_sin_limitar_no_se_usa(self):
-        self.github = GitHubFalso(sin_limitar=True)
+        self.github = GitHubFalso(sin_limitar=("pull_requests", "statuses"))
         self.falla("no limitó el token a mariomina/uno")
 
     def test_un_token_con_otros_permisos_no_se_usa(self):
@@ -200,6 +203,11 @@ class Status(Base):
         self.assertEqual([p[3] for p in self.github.peticiones if p[1].endswith("/access_tokens")],
                          [{"repositories": ["uno"], "permissions": {"pull_requests": "write"}},
                           {"repositories": ["uno"], "permissions": {"statuses": "write"}}])
+
+    def test_un_token_del_status_sin_limitar_no_se_usa(self):
+        self.github = GitHubFalso(sin_limitar=("statuses",))
+        self.avisa("GitHub no limitó el token a mariomina/uno")
+        self.assertFalse([p for p in self.github.peticiones if "/statuses/" in p[1]])  # ni se intenta
 
     def test_si_la_app_no_tiene_el_permiso_el_comentario_se_publica(self):
         for permisos_app in ({**PERMISOS_APP, "statuses": "read"}, {"pull_requests": "write", "metadata": "read"}):
