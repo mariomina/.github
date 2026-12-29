@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+"""Publica un veredicto en una PR como la GitHub App `verificador-m`, y nada más.
+
+El veredicto lleva una identidad distinta de la del autor de la PR (Mario, 2026-12-28). Por cada comentario pide a
+GitHub un token nuevo, limitado al repo de esa PR y a `pull_requests: write`. Antes de usarlo comprueba en la respuesta
+que GitHub lo limitó a eso. El token no se imprime, no se guarda y no pasa a otro programa.
+
+La clave de la App sale del llavero (`service=mario-home-github-app`, `account=verificador`) por `secret-tool`. Sin
+clave, sin repo o con cualquier otro fallo, sale con error y no publica: no lee `GH_TOKEN` ni usa la sesión de `gh`.
+
+Uso:  python3 -I comentar.py <dueño>/<repo>#<n> --archivo veredicto.md     imprime la URL del comentario
+Instalar o actualizar (desde la raíz del repo, en `main`):
+      install -D -m 755 verificador-m/comentar.py ~/.agents/verificador-m/comentar.py
+Rotar la clave (lo hace Mario; GitHub la da como PEM y se guarda como JSON con el id de la App):
+      python3 -c 'import json, sys; print(json.dumps({"id": "5854452", "pem": sys.stdin.read()}))' < clave.pem |
+        secret-tool store --label "GitHub App verificador-m" service mario-home-github-app account verificador
+El `id` guardado dice de qué App es la clave: si es otro, falla sin llamar a GitHub. Un PEM no lleva ese dato, así que
+suelto no vale; y si se guarda el PEM de otra App con este `id`, quien lo rechaza es GitHub (401).
+
+Esto da identidad, no aislamiento: otro programa del mismo usuario también puede leer el llavero.
+Solo biblioteca estándar; firma el JWT con `openssl`.
+"""
+import argparse
+import base64
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+APP_ID = "5854452"  # verificador-m
+CUENTA_LLAVERO = ("service", "mario-home-github-app", "account", "verificador")
+PERMISOS = {"pull_requests": "write"}
+PERMISOS_ACEPTADOS = {**PERMISOS, "metadata": "read"}
+API = "https://api.github.com"
+RE_PR = re.compile(r"([A-Za-z0-9-]+)/([A-Za-z0-9._-]+)#([1-9][0-9]*)")
+
+
+class ErrorVerificador(Exception):
+    """Error con mensaje para quien ejecuta. Nunca lleva la clave ni un token."""
+
+
+def leer_pr(texto):
+    """(dueño/repo, número) de `dueño/repo#n`."""
+    m = RE_PR.fullmatch(texto)
+    if not m or m.group(2) in (".", ".."):
+        raise ErrorVerificador(f"«{texto}» no es una PR con su repo: se espera <dueño>/<repo>#<n>")
+    return f"{m.group(1)}/{m.group(2)}", int(m.group(3))
+
+
+def clave():
+    """El PEM de la App: el valor del llavero es un JSON con `id` y `pem`."""
+    try:
+        r = subprocess.run(["secret-tool", "lookup", *CUENTA_LLAVERO], capture_output=True, text=True, check=False)
+    except FileNotFoundError:
+        raise ErrorVerificador("falta secret-tool (paquete libsecret-tools): no se puede leer la clave") from None
+    if r.returncode != 0 or not r.stdout.strip():
+        causa = r.stderr.strip()
+        raise ErrorVerificador("sin la clave de la App verificador-m en el llavero "
+                               f"({' '.join(CUENTA_LLAVERO)}){': ' + causa if causa else ''}")
+    try:
+        datos = json.loads(r.stdout)
+        app_id, pem = str(datos["id"]), datos["pem"]
+    except (ValueError, KeyError, TypeError):
+        app_id = pem = None
+    if not isinstance(pem, str) or "PRIVATE KEY" not in pem:
+        raise ErrorVerificador("el valor del llavero no es un JSON con id y pem (una clave privada)")
+    if app_id != APP_ID:
+        raise ErrorVerificador(f"la clave del llavero es de otra App (se espera el id {APP_ID})")
+    return pem
+
+
+def _b64(datos):
+    return base64.urlsafe_b64encode(datos).rstrip(b"=")
+
+
+def jwt(pem, ahora=None):
+    """JWT RS256 de la App (GitHub acepta 10 min como máximo; 60 s de margen por desfase de reloj)."""
+    ahora = int(time.time() if ahora is None else ahora)
+    mensaje = b".".join(_b64(json.dumps(parte).encode()) for parte in (
+        {"alg": "RS256", "typ": "JWT"}, {"iat": ahora - 60, "exp": ahora + 540, "iss": APP_ID}))
+    leer, escribir = os.pipe()  # la clave va por una tubería, nunca a un archivo ni a argv
+    try:
+        os.write(escribir, pem.encode())
+        os.close(escribir)
+        r = subprocess.run(["openssl", "dgst", "-sha256", "-sign", f"/dev/fd/{leer}"], input=mensaje,
+                           capture_output=True, pass_fds=(leer,), check=False)
+    except FileNotFoundError:
+        raise ErrorVerificador("falta openssl: no se puede firmar") from None
+    finally:
+        os.close(leer)
+    if r.returncode != 0:
+        raise ErrorVerificador("openssl no pudo firmar con la clave de la App")
+    return (mensaje + b"." + _b64(r.stdout)).decode()
+
+
+def api(metodo, ruta, credencial, cuerpo=None):
+    """El JSON de la respuesta de GitHub."""
+    peticion = urllib.request.Request(
+        API + ruta, method=metodo, data=None if cuerpo is None else json.dumps(cuerpo).encode(), headers={
+            "Authorization": f"Bearer {credencial}", "Accept": "application/vnd.github+json",
+            "Content-Type": "application/json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "verificador-m"})
+    try:
+        with urllib.request.urlopen(peticion, timeout=20) as respuesta:
+            return json.load(respuesta)
+    except urllib.error.HTTPError as e:
+        raise ErrorVerificador(f"GitHub respondió {e.code} a {metodo} {ruta}") from None
+    except (OSError, ValueError) as e:
+        raise ErrorVerificador(f"sin respuesta válida de GitHub a {metodo} {ruta} ({type(e).__name__})") from None
+
+
+def token(repo):
+    """Un token de instalación que solo sirve para comentar en las PR de `repo`."""
+    firma = jwt(clave())
+    instalacion = api("GET", f"/repos/{repo}/installation", firma)["id"]
+    r = api("POST", f"/app/installations/{instalacion}/access_tokens", firma,
+            {"repositories": [repo.split("/")[1]], "permissions": PERMISOS})
+    repos = [x["full_name"].lower() for x in r.get("repositories") or []]
+    if repos != [repo.lower()]:
+        raise ErrorVerificador(f"GitHub no limitó el token a {repo}: no se usa")
+    permisos = r.get("permissions") or {}
+    if not PERMISOS.items() <= permisos.items() <= PERMISOS_ACEPTADOS.items():
+        raise ErrorVerificador("GitHub no dio al token los permisos pedidos, y solo esos: no se usa")
+    return r["token"]
+
+
+def comentar(pr, texto):
+    """Publica `texto` en la PR `dueño/repo#n` y devuelve la URL del comentario."""
+    repo, numero = leer_pr(pr)
+    if not texto.strip():
+        raise ErrorVerificador("el comentario está vacío")
+    return api("POST", f"/repos/{repo}/issues/{numero}/comments", token(repo), {"body": texto})["html_url"]
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="comentar.py", description=__doc__.splitlines()[0])
+    p.add_argument("pr", help="la PR con su repo: <dueño>/<repo>#<n>")
+    p.add_argument("--archivo", required=True, type=Path, help="archivo con el texto del comentario")
+    a = p.parse_args(argv)
+    try:
+        print(comentar(a.pr, a.archivo.read_text(encoding="utf-8")))
+    except (OSError, UnicodeDecodeError) as e:
+        print(f"verificador-m: no se puede leer {a.archivo} ({type(e).__name__}). No se publicó nada.", file=sys.stderr)
+        return 1
+    except ErrorVerificador as e:
+        print(f"verificador-m: {e}. No se publicó nada.", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
