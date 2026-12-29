@@ -43,6 +43,7 @@ DUENO = "mariomina"
 FRENO = "FRENO:"  # el mismo prefijo que scripts/github_pendientes.py
 PROTEGIDAS = ("AGENTS.md", ".github/workflows/", ".github/actions/")  # en todo repo, aunque su AGENTS.md no las liste
 APP_VERIFICADOR = 5854452  # la misma App que publica con verificador-m/comentar.py
+STATUS_VERIFICADOR = "verificador-m"  # el status que comentar.py pone en el commit verificado
 
 NOMBRE = r"[A-Za-z0-9._-]+"
 RE_PR = re.compile(rf"(?:([A-Za-z0-9-]+)/)?({NOMBRE})#([1-9][0-9]*)")
@@ -278,7 +279,8 @@ def comprobar_ci(repo, n):
     malos = [f"{c['name']} ({c['bucket']})" for c in checks if c["bucket"] not in ("pass", "skipping")]
     if malos:
         raise Error(f"el CI no está en verde: {', '.join(malos)}")
-    if not any(c["bucket"] == "pass" for c in checks):
+    # El status del veredicto sale en la misma lista y no es CI: solo con él, la PR no ha pasado ninguna prueba.
+    if not any(c["bucket"] == "pass" and c["name"] != STATUS_VERIFICADOR for c in checks):
         raise Error("el CI no tiene ningún check en verde")
 
 

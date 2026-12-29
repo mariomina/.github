@@ -247,8 +247,9 @@ elif a[:2] == ["pr", "view"]:
     fusionada = e["fusiona"] and '"merge"' in open(casa + "/ordenes.txt").read()
     print(json.dumps({{**e["pr"], **({{"state": "MERGED", "mergeCommit": {{"oid": {fusion!r}}}}} if fusionada else {{}})}}))
 elif a[:2] == ["pr", "checks"]:
-    print(json.dumps([{{"name": "c", "bucket": b}} for b in e["ci"]]))
-    sys.exit(any(b != "pass" for b in e["ci"]))
+    checks = [{{"name": "c", "bucket": b}} if isinstance(b, str) else b for b in e["ci"]]
+    print(json.dumps(checks))
+    sys.exit(any(c["bucket"] != "pass" for c in checks))
 elif a[0] == "api" and "/issues?state=open" in a[1]:
     if e["issues"] is None:
         sys.exit("HTTP 502")
@@ -325,6 +326,8 @@ class ConElSi(Casa):
             "ya fusionada": {"pr": {"state": "MERGED", "isDraft": False, "headRefOid": HEAD, "mergeCommit": None}},
             "CI rojo": {"ci": ["pass", "fail"]}, "CI en curso": {"ci": ["pass", "pending"]},
             "CI cancelado": {"ci": ["pass", "cancel"]}, "sin CI": {"ci": []}, "CI todo saltado": {"ci": ["skipping"]},
+            "sin más verde que el veredicto": {"ci": [{"name": "verificador-m", "bucket": "pass"}]},
+            "status del veredicto en rojo": {"ci": ["pass", {"name": "verificador-m", "bucket": "fail"}]},
             "sin veredicto": {"veredictos": []}, "FAIL": {"veredictos": [veredicto("FAIL")]},
             "PASS inventado": {"veredictos": [veredicto("PASSED")]},
             "FAIL posterior": {"veredictos": [veredicto(hora="1"), veredicto("FAIL", hora="2")]},
