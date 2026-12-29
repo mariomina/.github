@@ -174,7 +174,7 @@ class Clasificacion(unittest.TestCase):
 
     def test_las_9_prs_de_hoy(self):
         version = [("mariomina/mario-nucleo", 1, "main"), ("mariomina/mario-2-cerebro", 278, "master--components--sistema"),
-                   ("mariomina/mario-2-cerebro", 279, "master--components--pkm"), ("mariomina/mario-copy-os", 16, "main"),
+                   ("mariomina/mario-2-cerebro", 279, "master--components--pkm"), ("mariomina/repo-ejemplo", 16, "main"),
                    ("Escala-Agencia/agencia-web", 2, "main")]
         nodos = {}
         for r, n, rama in version:
