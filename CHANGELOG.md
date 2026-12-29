@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.31.0](https://github.com/mariomina/.github/compare/v1.30.1...v1.31.0) (2026-12-29)
+
+
+### Novedades
+
+* **agentes:** órdenes denegadas en todos los agentes y fusión con el sí de Mario ([#137](https://github.com/mariomina/.github/issues/137)) ([d6db444](https://github.com/mariomina/.github/commit/d6db444981499aac6d0228de6c0032a555f44e3f))
+
 ## [1.30.1](https://github.com/mariomina/.github/compare/v1.30.0...v1.30.1) (2026-12-29)
 
 
