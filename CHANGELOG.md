@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.30.1](https://github.com/mariomina/.github/compare/v1.30.0...v1.30.1) (2026-12-29)
+
+
+### Correcciones
+
+* **agentes:** hacer llegar las reglas a Antigravity con trigger: always_on ([#141](https://github.com/mariomina/.github/issues/141)) ([854bd13](https://github.com/mariomina/.github/commit/854bd13488b52f5b292de71d89d9d2a37b05e5dd))
+
 ## [1.30.0](https://github.com/mariomina/.github/compare/v1.29.0...v1.30.0) (2026-12-29)
 
 

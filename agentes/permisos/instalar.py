@@ -8,6 +8,7 @@ Escribe solo lo suyo y conserva lo demás. Ejecutarlo dos veces deja lo mismo. L
 escribir el primero: si uno no se puede leer, no se toca ninguno. Un agente sin carpeta de configuración se omite.
 Mientras Claude Code tenga rules/mario-nucleo.md, o el AGENTS.md de OpenCode sea un enlace a mario-nucleo, ese agente no
 recibe comunes.md: lo dice, y --comprobar sale con 1.
+Antigravity descarta la regla que no empieza por la cabecera `trigger: always_on`: también es un pendiente.
 """
 import json
 import os
@@ -21,6 +22,7 @@ from pathlib import Path
 ORIGEN = Path(__file__).resolve().parents[1]
 INICIO, FIN = "agents:inicio (lo escribe ~/.agents/permisos/instalar.py)", "agents:fin"
 PERFIL = "comun"
+CABECERA = "---\ntrigger: always_on\n---\n"  # sin ella, Antigravity descarta la regla
 
 
 class Error(Exception):
@@ -48,6 +50,9 @@ class Plan:
     def frenar(self, donde, nucleo):
         self.frenados.append(f"{donde}: no se instala comunes.md mientras exista {nucleo}, porque sus reglas se "
                              "contradicen. Al quitarlo, volver a ejecutar.")
+
+    def descartar(self, regla):
+        self.frenados.append(f"{regla}: Antigravity la descarta porque no empieza por la cabecera `trigger: always_on`.")
 
     def pendientes(self):
         return [*self.textos, *self.enlaces]
@@ -199,7 +204,7 @@ def codex(plan, casa, d):
         return
     marca = ("<!-- ", " -->")
     texto = sin_bloques(agentes.read_text(encoding="utf-8"), marca) if agentes.exists() else ""
-    junto = "\n\n".join(r.read_text(encoding="utf-8").strip() for r in reglas())
+    junto = "\n\n".join(r.read_text(encoding="utf-8").removeprefix(CABECERA).strip() for r in reglas())
     plan.texto(agentes, (texto.rstrip("\n") + "\n\n" if texto.strip() else "") + bloque(junto, marca))
 
 
@@ -267,6 +272,9 @@ def antigravity(plan, casa, d):
             entradas.append({"path": "~/.agents/reglas"})
     cambiar_json(plan, base / "hooks.json", hooks)
     cambiar_json(plan, base / "rules.json", rules)
+    for r in reglas():
+        if not r.read_text(encoding="utf-8").startswith(CABECERA):
+            plan.descartar(r)
 
 
 # --- Órdenes denegadas ---------------------------------------------------------------------------------------------
