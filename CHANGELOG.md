@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.30.0](https://github.com/mariomina/.github/compare/v1.29.0...v1.30.0) (2026-12-29)
+
+
+### Novedades
+
+* **verificador-m:** publicar el veredicto también como status del commit ([#138](https://github.com/mariomina/.github/issues/138)) ([c4dcdf1](https://github.com/mariomina/.github/commit/c4dcdf1f7b2d3a37731918dc99f6afb385ba9bf1))
+
 ## [1.29.0](https://github.com/mariomina/.github/compare/v1.28.0...v1.29.0) (2026-12-29)
 
 
