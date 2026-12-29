@@ -1,8 +1,9 @@
-"""`verificador-m/comentar.py`: el token solo sirve para el repo de la PR y sin clave no se publica nada.
+"""`verificador-m/comentar.py`: cada token solo sirve para el repo de la PR, sin clave no se publica nada y el veredicto
+queda también como status del commit verificado.
 
 GitHub y el llavero son falsos: `GitHubFalso` aplica la regla real de los tokens de instalación (sin `repositories` en la
-petición, valen para todos los repos de la instalación; sin `permissions`, para todo lo de la App), así que una vuelta al
-token sin limitar falla aquí. La firma usa `openssl` con una clave desechable. Sin red ni llavero real.
+petición, valen para todos los repos de la instalación; sin `permissions`, para todo lo de la App; con un permiso que la
+App no tiene, 422), así que una vuelta al token sin limitar falla aquí. La firma usa `openssl` con una clave desechable. Sin red ni llavero real.
 """
 import base64
 import contextlib
@@ -24,15 +25,18 @@ c = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(c)
 
 INSTALADOS = ("mariomina/uno", "mariomina/dos")
-PERMISOS_APP = {"contents": "read", "pull_requests": "write", "metadata": "read"}
+PERMISOS_APP = {"contents": "read", "pull_requests": "write", "statuses": "write", "metadata": "read"}
+SHA = "a1" * 20
+URL = "https://github.com/mariomina/uno/pull/5#issuecomment-1"
 
 
 class GitHubFalso:
-    """Sustituye a `urlopen`. Guarda las peticiones y los comentarios publicados."""
+    """Sustituye a `urlopen`. Guarda las peticiones, los comentarios y los statuses publicados."""
 
-    def __init__(self, sin_limitar=False, permisos=None, rechazo=None):
+    def __init__(self, sin_limitar=False, permisos=None, rechazo=None, permisos_app=PERMISOS_APP, rechazo_status=None):
         self.sin_limitar, self.permisos, self.rechazo = sin_limitar, permisos, rechazo
-        self.peticiones, self.tokens, self.comentarios = [], {}, []
+        self.permisos_app, self.rechazo_status = permisos_app, rechazo_status
+        self.peticiones, self.tokens, self.comentarios, self.statuses = [], {}, [], []
 
     def __call__(self, peticion, timeout=None):
         ruta = peticion.full_url.removeprefix("https://api.github.com")
@@ -48,9 +52,11 @@ class GitHubFalso:
         if m := re.fullmatch(r"/repos/(.+)/installation", ruta):
             return (200, {"id": 7}) if m.group(1) in INSTALADOS else (404, {})
         if ruta == "/app/installations/7/access_tokens":
+            if any(self.permisos_app.get(k) not in (v, "write") for k, v in cuerpo.get("permissions", {}).items()):
+                return 422, {}
             pedidos = None if self.sin_limitar else cuerpo.get("repositories")
             repos = [r for r in INSTALADOS if pedidos is None or r.split("/")[1] in pedidos]
-            permisos = self.permisos if self.permisos is not None else {**cuerpo.get("permissions", PERMISOS_APP), "metadata": "read"}
+            permisos = self.permisos if self.permisos is not None else {**cuerpo.get("permissions", self.permisos_app), "metadata": "read"}
             tok = f"TOKEN-{len(self.tokens)}"
             self.tokens[tok] = (repos, permisos)
             datos = {"token": tok, "permissions": permisos}
@@ -65,6 +71,14 @@ class GitHubFalso:
                 return self.rechazo, {}
             self.comentarios.append((m.group(1), int(m.group(2)), cuerpo["body"]))
             return 201, {"html_url": f"https://github.com/{m.group(1)}/pull/{m.group(2)}#issuecomment-1"}
+        if m := re.fullmatch(r"/repos/(.+)/statuses/([0-9a-f]{40})", ruta):
+            repos, permisos = self.tokens.get(credencial, ([], {}))
+            if m.group(1) not in repos or permisos.get("statuses") != "write":
+                return 403, {}
+            if self.rechazo_status:
+                return self.rechazo_status, {}
+            self.statuses.append((m.group(1), m.group(2), cuerpo))
+            return 201, {"id": 1}
         return 404, {}
 
 
@@ -79,7 +93,7 @@ class Base(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name)
         self.archivo = self.tmp / "veredicto.md"
-        self.archivo.write_text("## Veredicto: PASS\n", encoding="utf-8")
+        self.escribir("PASS")
         # Un secret-tool falso delante en el PATH: lee y guarda `valor`, solo para la cuenta del verificador.
         self.valor = self.tmp / "valor"
         falso = self.tmp / "secret-tool"
@@ -96,6 +110,10 @@ class Base(unittest.TestCase):
         self.guardar(json.dumps({"id": c.APP_ID, "pem": self.pem}))
         self.github = GitHubFalso()
 
+    def escribir(self, veredicto, sha=SHA):
+        self.texto = f"## Veredicto: {veredicto}\nHead verificado: {sha}\n\n**Evidencia.** Ninguna.\n"
+        self.archivo.write_text(self.texto, encoding="utf-8")
+
     def guardar(self, valor):
         self.valor.write_text(valor, encoding="utf-8")
 
@@ -109,8 +127,11 @@ class Base(unittest.TestCase):
 
     def falla(self, texto, **kw):
         codigo, salida, error = self.correr(**kw)
-        self.assertEqual((codigo, salida, self.github.comentarios), (1, "", []))
+        self.assertEqual((codigo, salida, self.github.comentarios, self.github.statuses), (1, "", [], []))
         self.assertIn(texto, error)
+        self.sin_credenciales(error)
+
+    def sin_credenciales(self, error):
         self.assertNotIn("TOKEN-", error)
         for _, _, credencial, _ in self.github.peticiones:
             self.assertNotIn(credencial, error)
@@ -120,15 +141,14 @@ class Base(unittest.TestCase):
 class RepoLimitado(Base):
     def test_publica_con_un_token_del_repo_y_permiso_minimo(self):
         codigo, salida, error = self.correr()
-        self.assertEqual((codigo, salida, error),
-                         (0, "https://github.com/mariomina/uno/pull/5#issuecomment-1\n", ""))
-        self.assertEqual(self.github.comentarios, [("mariomina/uno", 5, "## Veredicto: PASS\n")])
+        self.assertEqual((codigo, salida, error), (0, URL + "\n", ""))
+        self.assertEqual(self.github.comentarios, [("mariomina/uno", 5, self.texto)])
         self.assertEqual(self.github.peticiones[1][3],
                          {"repositories": ["uno"], "permissions": {"pull_requests": "write"}})
 
     def test_el_token_de_un_repo_no_sirve_para_otro(self):
         with mock.patch("urllib.request.urlopen", self.github):
-            tok = c.token("mariomina/uno")
+            tok = c.token("mariomina/uno", c.PERMISOS_COMENTARIO)
             with self.assertRaisesRegex(c.ErrorVerificador, "403"):
                 c.api("POST", "/repos/mariomina/dos/issues/1/comments", tok, {"body": "x"})
             c.api("POST", "/repos/mariomina/uno/issues/1/comments", tok, {"body": "x"})
@@ -153,6 +173,60 @@ class RepoLimitado(Base):
 
     def test_repo_sin_la_app(self):
         self.falla("404", pr="otra/cosa#1")
+
+
+class Status(Base):
+    def avisa(self, texto):
+        """El comentario queda publicado, no hay status, avisa por stderr y sale con 0."""
+        codigo, salida, error = self.correr()
+        self.assertEqual((codigo, salida, len(self.github.comentarios), self.github.statuses), (0, URL + "\n", 1, []))
+        self.assertIn("el comentario está publicado, pero el status «verificador-m» no", error)
+        self.assertIn(texto, error)
+        self.assertNotIn("No se publicó nada", error)
+        self.sin_credenciales(error)
+
+    def test_cada_veredicto_da_su_estado_sobre_el_head_verificado(self):
+        for veredicto, estado in (("PASS", "success"), ("PASS+NOTES", "success"), ("FAIL", "failure")):
+            with self.subTest(veredicto=veredicto):
+                self.github = GitHubFalso()
+                self.escribir(veredicto)
+                self.assertEqual(self.correr(), (0, URL + "\n", ""))
+                self.assertEqual(self.github.statuses, [("mariomina/uno", SHA, {
+                    "state": estado, "context": "verificador-m", "description": f"Veredicto: {veredicto}",
+                    "target_url": URL})])
+
+    def test_el_token_del_status_es_otro_y_solo_tiene_ese_permiso(self):
+        self.correr()
+        self.assertEqual([p[3] for p in self.github.peticiones if p[1].endswith("/access_tokens")],
+                         [{"repositories": ["uno"], "permissions": {"pull_requests": "write"}},
+                          {"repositories": ["uno"], "permissions": {"statuses": "write"}}])
+
+    def test_si_la_app_no_tiene_el_permiso_el_comentario_se_publica(self):
+        for permisos_app in ({**PERMISOS_APP, "statuses": "read"}, {"pull_requests": "write", "metadata": "read"}):
+            with self.subTest(permisos_app=permisos_app):
+                self.github = GitHubFalso(permisos_app=permisos_app)
+                self.avisa("GitHub respondió 422 a POST /app/installations/7/access_tokens")
+
+    def test_si_github_rechaza_el_status_el_comentario_se_publica(self):
+        for codigo in (403, 422):
+            with self.subTest(codigo=codigo):
+                self.github = GitHubFalso(rechazo_status=codigo)
+                self.avisa(f"GitHub respondió {codigo} a POST /repos/mariomina/uno/statuses/{SHA}")
+
+    def test_un_texto_sin_la_forma_exacta_no_da_status(self):
+        cabeza = f"Head verificado: {SHA}\n"
+        for texto in ("Un comentario.\n", "## Veredicto: PASS\n", f"## Veredicto: APROBADO\n{cabeza}",
+                      f"## Veredicto: PASS con dudas\n{cabeza}", f"## Veredicto: PASS\n\n{cabeza}",
+                      f"Antes.\n## Veredicto: PASS\n{cabeza}", f"## Veredicto: PASS\nHead verificado: {SHA[:7]}\n",
+                      f"## Veredicto: PASS\nHead verificado: {SHA}a\n"):
+            with self.subTest(texto=texto):
+                self.github = GitHubFalso()
+                self.archivo.write_text(texto, encoding="utf-8")
+                self.avisa("las dos primeras líneas no son")
+
+    def test_sin_comentario_no_hay_status(self):
+        self.github = GitHubFalso(rechazo=403)
+        self.falla("issues/5/comments")
 
 
 class SinRepo(Base):
