@@ -61,6 +61,14 @@ class Casa(unittest.TestCase):
 class Instalador(Casa):
     PERFIL = ".config/orca/claude-profiles/p1/home/settings.json"
 
+    def test_sin_automejora_no_instala_y_lo_dice(self):
+        shutil.rmtree(self.casa / ".agents" / "automejora")
+        self.assertIn("automejora/registrar.py", self.instalar(rc=1))
+
+    def test_la_instalacion_trae_el_registrador(self):
+        self.assertTrue((self.casa / ".agents" / "automejora" / "registrar.py").is_file())
+        self.instalar()
+
     def setUp(self):
         super().setUp()
         self.poner(".claude/settings.json", json.dumps({

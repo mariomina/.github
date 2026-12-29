@@ -12,7 +12,7 @@ Valen para todo agente, en cualquier carpeta. Lo propio de un repo está en su `
 - **Alcance:** entregar solo lo que pidió Mario. Una pregunta se contesta primero, en corto; no es un encargo ni una corrección. El contexto se usa, no se convierte en trabajo. Copiar es dejarlo idéntico. Lo no pedido se ofrece en una línea al final. Los pasos reversibles de lo pedido se hacen sin preguntar.
 - **Hecho cuando:** cada tarea tiene una comprobación que pasa o falla. Si el encargo no la trae, se escribe al empezar.
 - **Fuente:** antes de afirmar o proponer, leer la fuente primaria y citarla. Cada afirmación que sale de una fuente lleva a su lado un enlace que abre el punto exacto: web, `#:~:text=…`; GitHub, permalink a un commit con `#L3-L5` (si es un `.md`, `?plain=1#L3-L5`); PDF, `#page=N`; archivo local, ruta absoluta con `#L3`. Separar lo comprobado de lo no comprobado. Antes de decir que algo no existe, buscarlo y decir dónde. Preguntar a Mario solo lo que no está en las fuentes.
-- **Correcciones:** cuando Mario corrige al agente, anotarlo antes de seguir en `.automejora/correcciones/` del repo donde pasó, si el repo lo tiene.
+- **Correcciones:** cuando Mario corrige al agente, anotarlo antes de seguir con `python3 -I ~/.agents/automejora/registrar.py anotar` (si el repo tiene `.automejora/correcciones/`, la fila va ahí), en el repo donde pasó.
 
 ## Secretos
 
