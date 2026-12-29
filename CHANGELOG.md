@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.31.1](https://github.com/mariomina/.github/compare/v1.31.0...v1.31.1) (2026-12-29)
+
+
+### Correcciones
+
+* **consistencia:** ignorar lo que BMAD escribe en su carpeta de salida ([#144](https://github.com/mariomina/.github/issues/144)) ([fcf9d8e](https://github.com/mariomina/.github/commit/fcf9d8eb59b348cf155ad3706ef892da7c8e9eba))
+
+
+### Documentación
+
+* **contributing:** llevar deferred-work.md a docs ([#142](https://github.com/mariomina/.github/issues/142)) ([0095137](https://github.com/mariomina/.github/commit/0095137c0d6a8ee512bcd7523a264a48d073dab2))
+
 ## [1.31.0](https://github.com/mariomina/.github/compare/v1.30.1...v1.31.0) (2026-12-29)
 
 
