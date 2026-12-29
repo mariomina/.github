@@ -121,6 +121,20 @@ class Instalador(Casa):
         self.assertEqual(sorted(instrucciones()), [comunes, pstack])
         self.instalar("--comprobar")
 
+    def test_regla_sin_trigger_no_llega_a_antigravity(self):
+        self.instalar()
+        self.instalar("--comprobar")
+        for nombre in ("comunes.md", "pstack-models.md"):
+            with self.subTest(nombre):
+                ruta = f".agents/reglas/{nombre}"
+                bueno = self.leer(ruta)
+                for malo in (bueno.removeprefix("---\ntrigger: always_on\n---\n"), bueno.replace("always_on", "manual")):
+                    self.assertNotEqual(malo, bueno)
+                    self.poner(ruta, malo)
+                    self.assertIn(f"{nombre}: Antigravity la descarta", self.instalar("--comprobar", rc=1))
+                self.poner(ruta, bueno)
+                self.instalar("--comprobar")
+
     def test_agents_md_enlazado_no_se_toca(self):
         nucleo = self.poner("nucleo.md", "núcleo")
         (self.casa / ".codex/AGENTS.md").symlink_to(nucleo)
@@ -133,6 +147,7 @@ class Instalador(Casa):
         self.instalar()
         self.assertTrue(self.leer(".codex/AGENTS.md").startswith("# Mío\n"))
         self.assertIn("# Reglas comunes de Mario", self.leer(".codex/AGENTS.md"))
+        self.assertNotIn("trigger: always_on", self.leer(".codex/AGENTS.md"))
 
     def test_un_archivo_malo_no_deja_escribir_ninguno(self):
         for ruta, malo in ((".gemini/config/hooks.json", "{"), (".codex/config.toml", 'sandbox_mode = "read-only"\n')):

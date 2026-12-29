@@ -1,3 +1,7 @@
+---
+trigger: always_on
+---
+
 # Reglas comunes de Mario
 
 Valen para todo agente, en cualquier carpeta. Lo propio de un repo está en su `AGENTS.md`; lo propio de un bot, en su SOUL. Responder siempre en español.
