@@ -184,9 +184,13 @@ class RegistroPropio(Base):
                 self.assertIn(motivo, salida)
 
     def test_el_registro_vale_con_otro_nombre_de_carpeta(self):
-        for carpeta, codigo in ((".otra", 1), ("visible", 0), (".otra/sub", 0)):
-            with self.subTest(carpeta):
-                self.assertEqual(self.correr(diff(f"{carpeta}/correcciones/correcciones.jsonl", 1, "{"))[0], codigo)
+        for archivo, codigo in ((".otra/correcciones/correcciones.jsonl", 1),
+                                ("visible/correcciones/correcciones.jsonl", 0),
+                                (".otra/sub/correcciones/correcciones.jsonl", 0),
+                                ("sub/.otra/correcciones/correcciones.jsonl", 0),
+                                (".otra/correcciones/correcciones.jsonl.bak", 0)):
+            with self.subTest(archivo):
+                self.assertEqual(self.correr(diff(archivo, 1, "{"))[0], codigo)
 
     def test_una_fila_mala_en_una_carpeta_no_la_tapa_la_otra(self):
         buena = diff(REGISTRO_PROPIO, 1, json.dumps(self.BUENA))
