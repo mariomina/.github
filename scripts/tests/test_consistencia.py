@@ -49,7 +49,8 @@ class NombresViejos(unittest.TestCase):
 
     def test_archivos_de_historia_se_ignoran(self):
         for archivo in ("CHANGELOG.md", "sub/CHANGELOG.md", "_bmad-output/x/a.md", "docs/investigaciones/a.md",
-                        ".nucleo/correcciones.jsonl", ".agentes/correcciones/correcciones.jsonl",
+                        ".nucleo/correcciones.jsonl", ".automejora/correcciones/correcciones.jsonl",
+                        ".otra/correcciones/correcciones.jsonl",
                         "scripts/nombres_viejos.txt", "scripts/tests/test_x.py"):
             self.assertEqual(revisar(archivo, "mario-home/entorno/x"), [], archivo)
 
@@ -57,7 +58,9 @@ class NombresViejos(unittest.TestCase):
         self.assertEqual(len(revisar("docs/CHANGELOG.txt", "mario-home")), 1)
         self.assertEqual(len(revisar("scripts/a.py", "mario-home")), 1)
         self.assertEqual(len(revisar("sub/.nucleo/x.jsonl", "mario-home")), 1)
-        self.assertEqual(len(revisar(".agentes/otra/x.md", "mario-home")), 1)
+        self.assertEqual(len(revisar(".automejora/otra/x.md", "mario-home")), 1)
+        self.assertEqual(len(revisar("docs/correcciones/x.md", "mario-home")), 1)
+        self.assertEqual(len(revisar("sub/.otra/correcciones/x.jsonl", "mario-home")), 1)
 
     def test_solo_lineas_añadidas(self):
         d = "+++ b/a.md\n@@ -1,2 +1,2 @@\n mario-home viejo\n-otro mario-home\n+limpio\n"

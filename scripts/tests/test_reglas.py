@@ -117,6 +117,8 @@ options:
   -h, --help            show this help message and exit
 '''
 
+REGISTRO_PROPIO = ".automejora/correcciones/correcciones.jsonl"
+
 
 def diff(archivo, primera, *lineas):
     cuerpo = "\n".join("+" + x for x in lineas)
@@ -154,12 +156,12 @@ class FilasQueAñadeLaPr(unittest.TestCase):
 
 
 class RegistroPropio(Base):
-    """`.agentes/correcciones/`: sin `registrar.py`, el paso juzga el formato de las filas añadidas."""
+    """`.automejora/correcciones/`: sin `registrar.py`, el paso juzga el formato de las filas añadidas."""
     BUENA = {"fecha": "2026-12-28T10:00:00+00:00", "arnes": "claude", "repo": "o/r", "error": "e", "correcto": "c",
              "regla": "", "clase": "alcance", "issue": ""}
 
     def juzgar(self, *filas):
-        return self.correr(diff(reglas.REGISTRO_PROPIO, 3, *(f if isinstance(f, str) else json.dumps(f) for f in filas)))
+        return self.correr(diff(REGISTRO_PROPIO, 3, *(f if isinstance(f, str) else json.dumps(f) for f in filas)))
 
     def test_filas_validas(self):
         codigo, salida = self.juzgar(self.BUENA, {**self.BUENA, "quien": "x", "regla_fecha": "2026-12-28T10:00:00+00:00"},
@@ -178,14 +180,23 @@ class RegistroPropio(Base):
             with self.subTest(motivo):
                 codigo, salida = self.juzgar(self.BUENA, mala)
                 self.assertEqual(codigo, 1)
-                self.assertIn(f"::error file={reglas.REGISTRO_PROPIO},line=4::Reglas: ", salida)
+                self.assertIn(f"::error file={REGISTRO_PROPIO},line=4::Reglas: ", salida)
                 self.assertIn(motivo, salida)
+
+    def test_el_registro_vale_con_otro_nombre_de_carpeta(self):
+        for carpeta, codigo in ((".otra", 1), ("visible", 0), (".otra/sub", 0)):
+            with self.subTest(carpeta):
+                self.assertEqual(self.correr(diff(f"{carpeta}/correcciones/correcciones.jsonl", 1, "{"))[0], codigo)
+
+    def test_una_fila_mala_en_una_carpeta_no_la_tapa_la_otra(self):
+        buena = diff(REGISTRO_PROPIO, 1, json.dumps(self.BUENA))
+        self.assertEqual(self.correr(diff(".otra/correcciones/correcciones.jsonl", 1, "{") + buena)[0], 1)
 
     def test_un_registro_no_tapa_el_fallo_del_otro(self):
         self.registrar()
-        mala = diff(reglas.REGISTRO_PROPIO, 1, "{")
+        mala = diff(REGISTRO_PROPIO, 1, "{")
         self.assertEqual(self.correr(mala + diff(reglas.REGISTRO, 2, "{}"))[0], 1)
-        buena = diff(reglas.REGISTRO_PROPIO, 1, json.dumps(self.BUENA))
+        buena = diff(REGISTRO_PROPIO, 1, json.dumps(self.BUENA))
         self.assertEqual(self.correr(buena + diff(reglas.REGISTRO, 7, "{}"))[0], 1)
         self.assertEqual(self.correr(buena + diff(reglas.REGISTRO, 2, "{}"))[0], 0)
 
@@ -194,8 +205,8 @@ class RegistroPropio(Base):
         vieja = diff(reglas.REGISTRO, 2, "{}")
         for preparar in (lambda: None, lambda: self.registrar(VIEJO)):
             preparar()
-            self.assertEqual(self.correr(diff(reglas.REGISTRO_PROPIO, 1, "{") + vieja)[0], 1)
-            self.assertEqual(self.correr(diff(reglas.REGISTRO_PROPIO, 1, json.dumps(self.BUENA)) + vieja)[0], 0)
+            self.assertEqual(self.correr(diff(REGISTRO_PROPIO, 1, "{") + vieja)[0], 1)
+            self.assertEqual(self.correr(diff(REGISTRO_PROPIO, 1, json.dumps(self.BUENA)) + vieja)[0], 0)
 
 
 class SinNadaQueJuzgar(Base):

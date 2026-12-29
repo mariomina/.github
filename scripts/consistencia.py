@@ -5,8 +5,9 @@ Mira solo las líneas que añade la PR (como `secretos.py`): un repo con histori
   issue o PR (`dueño/nombre#134`, `nombre#134`, `github.com/.../nombre/issues/134`) no cuenta.
 - Ruta inexistente: en un `.md`, un `token/con/barra` entre acentos graves cuyo primer segmento existe en la raíz
   del repo y que no existe en el checkout. Solo rutas simples: sin `~`, `/`, `$`, `.` iniciales ni URL.
-No se miran `CHANGELOG.md`, `_bmad-output/`, `docs/investigaciones/`, `.nucleo/` ni `.agentes/correcciones/` (registro de
-correcciones: filas copiadas byte a byte, E04 de mario-nucleo), la lista, ni `scripts/tests/` (historia o datos de prueba).
+No se miran `CHANGELOG.md`, `_bmad-output/`, `docs/investigaciones/`, `.nucleo/` ni `.automejora/correcciones/`
+(registro de correcciones: filas copiadas byte a byte, E04 de mario-nucleo; vale con otro nombre de carpeta, `RE_REGISTRO`),
+la lista, ni `scripts/tests/` (historia o datos de prueba).
 Tampoco lo que BMAD escribe en la carpeta `core.output_folder` del repo (`RE_SALIDA_BMAD`): una historia nombra archivos
 aún por crear. El resto de esa carpeta (`docs/guia.md`) sí se mira.
 Falla con `::error file=<archivo>,line=<n>::<motivo>` y sale con 1.
@@ -27,7 +28,9 @@ RE_ARCHIVO = re.compile(r"^\+\+\+ (?:b/(.*)|/dev/null)$")
 RE_TOKEN = re.compile(r"`([^`\s]+)`")
 RE_RUTA = re.compile(r"^[\w.@+/-]+$")
 RE_LINEA = re.compile(r":\d+(?:-\d+)?$")
-IGNORADOS_PREFIJO = ("_bmad-output/", "docs/investigaciones/", ".nucleo/", ".agentes/correcciones/", "scripts/tests/")
+IGNORADOS_PREFIJO = ("_bmad-output/", "docs/investigaciones/", ".nucleo/", "scripts/tests/")
+# El registro de correcciones de cada repo, sin fijar el nombre de su carpeta: no todos la renombran a la vez.
+RE_REGISTRO = re.compile(r"\.[\w-]+/correcciones/")
 IGNORADOS_EXACTOS = ("scripts/nombres_viejos.txt",)
 IGNORADOS_NOMBRE = ("CHANGELOG.md",)
 # De mayor a menor prioridad: el override del repo manda sobre el archivo de `bmad setup`.
@@ -90,6 +93,7 @@ def ignorado(archivo, bmad=None):
         return True
     return (
         archivo.startswith(IGNORADOS_PREFIJO)
+        or RE_REGISTRO.match(archivo)
         or archivo in IGNORADOS_EXACTOS
         or archivo.rsplit("/", 1)[-1] in IGNORADOS_NOMBRE
     )
