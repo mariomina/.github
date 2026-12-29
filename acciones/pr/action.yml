@@ -11,7 +11,7 @@
 # historia en el checkout (consistencia lo lee para comprobar que una ruta citada existe; citas, para leer el párrafo entero).
 # Pasos, en orden: título convencional, contrato de PR (`## Why`, `## What changed`, `## Verification`), consistencia
 # (nombres viejos y rutas inexistentes en las líneas que añade la PR), citas (en los `.md`, toda cita de una fuente o
-# línea de código que toca la PR lleva un enlace al punto exacto; se apaga con `citas: "false"`), AGENTS.md, secretos, reglas resolubles
+# línea de código que toca la PR lleva un enlace al punto exacto; se apaga con `citas: "false"`), AGENTS.md, secretos, copia de registrar.py (si se enciende), reglas resolubles
 # (las `regla` de tipo check de las filas que la PR añade a `.nucleo/correcciones.jsonl`, y el formato de las que añade a
 # `.automejora/correcciones/correcciones.jsonl`), conflictos, lint y Python.
 # Cada paso corre aunque falle el anterior: un título mal escrito no oculta el resultado de los tests.
@@ -51,6 +51,12 @@ inputs:
   reglas:
     description: Resolver las `regla` de tipo check de las filas que la PR añade a `.nucleo/correcciones.jsonl` y juzgar el formato de las que añade a `.automejora/correcciones/correcciones.jsonl`
     default: "true"
+  registrar-copia:
+    description: |
+      Comprobar que la copia `.automejora/registrar.py` del repo no se ha separado de la canónica de este repo
+      (`scripts/copias_registrar.py`): falla si falta, está editada, atrasada o difiere. Apagada por defecto; cada repo
+      la enciende en su PR de adopción de la copia.
+    default: "false"
   python:
     description: Marcas de conflicto siempre; con pyproject.toml, además instalar y tests con uv
     default: "true"
@@ -137,6 +143,10 @@ runs:
         GH_TOKEN: ${{ inputs.token }}
         PR: ${{ github.event.pull_request.number }}
       run: python3 -I "$GITHUB_ACTION_PATH/../../scripts/reglas.py" "$PR"
+    - name: Copia de registrar.py
+      if: ${{ !cancelled() && inputs.registrar-copia == 'true' }}
+      shell: bash
+      run: python3 -I "$GITHUB_ACTION_PATH/../../scripts/copias_registrar.py" --repo .
     - name: Sin marcas de conflicto
       if: ${{ !cancelled() && inputs.python == 'true' }}
       shell: bash

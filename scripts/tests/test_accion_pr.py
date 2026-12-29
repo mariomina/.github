@@ -34,6 +34,7 @@ PASOS = {
     "AGENTS.md (filtro global, modo repo)": "AGENTS.md",
     "Secretos (gitleaks, líneas que añade la PR)": "secretos",
     "Reglas resolubles (filas que añade la PR)": "reglas resolubles",
+    "Copia de registrar.py": "copia de registrar.py",
     "Sin marcas de conflicto": "marcas de conflicto",
     "Detectar Python": "Python",
     "Detectar lint": "ruff",

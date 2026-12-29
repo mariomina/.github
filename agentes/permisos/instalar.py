@@ -386,9 +386,7 @@ def main(argv):
     casa = Path.home()
     try:
         if ORIGEN != (casa / ".agents").resolve():
-            raise Error(f"se ejecuta desde ~/.agents, no desde {ORIGEN}: copia ahí `reglas/`, `permisos/` y `automejora/`")
-        if not (ORIGEN / "automejora" / "registrar.py").is_file():
-            raise Error(f"falta {ORIGEN}/automejora/registrar.py, que la regla de correcciones llama: copia ahí `automejora/`")
+            raise Error(f"se ejecuta desde ~/.agents, no desde {ORIGEN}: copia ahí `reglas/` y `permisos/`")
         plan = planear(casa)
         if not argv:
             plan.aplicar()

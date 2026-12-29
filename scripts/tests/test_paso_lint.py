@@ -133,6 +133,7 @@ ENTRADAS = {
     "agents-md": '"true"',
     "secretos": '"true"',
     "reglas": '"true"',
+    "registrar-copia": '"false"',
     "python": '"true"',
     "python-version": '"3.12"',
     "lint": '"true"',

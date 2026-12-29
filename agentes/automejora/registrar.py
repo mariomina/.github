@@ -1,25 +1,24 @@
-"""Registro de correcciones de Mario, un archivo por repo: `<raíz git>/.nucleo/correcciones.jsonl`.
+"""Registro de correcciones de un repo: `.automejora/correcciones/correcciones.jsonl`.
 
-`anotar` escribe en un buzón fuera de git y `publicar`, sin modelo, lleva sus filas a la rama principal por una PR.
-En un repo con la carpeta `.automejora/correcciones/`, `anotar` añade la fila al registro de esa carpeta, en la copia de
-trabajo, para que vaya en la PR del trabajo: ni buzón ni `publicar`.
+Cada repo lleva su propia copia de este archivo en `.automejora/registrar.py` y no depende de nada de fuera: ni de
+una carpeta global instalada, ni de un buzón, ni de un repo central. La fuente canónica es `agentes/automejora/` de `mariomina/.github`;
+la copia se hace con `scripts/copiar_registrar.py`, que escribe `.automejora/registrar.origen`.
 
-Sale del `anotar_correccion.py` que borró #440 (`de43bfb^`) con los 3 cambios de AD-23: ruta por repo,
-la orden `regla` y `clases` sin la tabla «Regla ↔ mecanismo». Solo biblioteca estándar. Esquema y órdenes:
-`automejora/README.md`.
+`anotar` escribe una fila: en el registro del repo si es privado; si es público, en el registro del bot que trabaja
+(`<carpeta del bot>/automejora/correcciones.jsonl`), con la misma forma de línea que un bot escribe a mano. Esquema y
+órdenes: `agentes/automejora/README.md`. Solo biblioteca estándar.
 
-  python3 -I registrar.py anotar "<error>" --correcto "<qué quería Mario>" --clase <clase> \\
-      [--issue owner/repo#n] [--arnes claude|claudian|otro] [--quien <bot>] [--regla "<check>"]
-  python3 -I registrar.py regla <n> "<check o línea que lo cubre>" [--nueva]
-  python3 -I registrar.py checks [--lineas n[,n…]]
-  python3 -I registrar.py clases [--todos [--raiz <carpeta>]]
-  python3 -I registrar.py repartir --repo <owner/repo> [--repo …] --a <copia> [--desde <global>]
-  python3 -I registrar.py publicar [--aviso] [--buzon <archivo>]
+  python3 -I .automejora/registrar.py anotar "<error>" --correcto "<qué quería Mario>" --clase <clase> \\
+      [--bot-dir <carpeta del bot>] [--issue owner/repo#n] [--arnes claude|codex|opencode|claudian|otro] \\
+      [--quien <texto>] [--regla "<check>"]
+  python3 -I .automejora/registrar.py regla <n> "<check o línea que lo cubre>" [--nueva]
+  python3 -I .automejora/registrar.py checks [--lineas n[,n…]]
+  python3 -I .automejora/registrar.py clases
+  python3 -I .automejora/registrar.py --version
 
-Salidas: 0 bien; 2 uso inválido, fuera de git, repo sin `origin`, perfil con `registro: false`, fila inexistente o
+Salidas: 0 bien; 2 uso inválido, fuera de git, repo sin `origin`, repo público sin bot identificable, fila inexistente o
 `regla` con forma de check que no resuelve (no escribe nada); 1 línea rota en un registro, `regla` de tipo check sin
-resolver, clase candidata (sin regla, o con una regla y 2 filas posteriores a ella), fila que no casa al repartir, o
-algo sin publicar. `publicar --aviso` es el `precheck` de Orca, que solo arranca el agente con 0: 0 si algo falló, 3 si no.
+resolver o clase candidata (sin regla, o con una regla y 2 filas posteriores a ella).
 """
 import argparse
 import ast
@@ -31,35 +30,29 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 import tomllib
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple
 
-NUCLEO = Path(__file__).resolve().parents[1]
-GLOBAL = Path.home() / ".local" / "state" / "mario-nucleo" / "correcciones.jsonl"
-BUZON = GLOBAL.with_name("correcciones-pendientes.jsonl")
-REGISTRO = ".nucleo/correcciones.jsonl"
-REGISTRO_PROPIO = ".automejora/correcciones/correcciones.jsonl"  # el del repo que no depende del núcleo
-RAMA = "correcciones/pendientes"  # la conoce `github_pendientes.py` de mariomina/.github, que fusiona su PR
-REPO_NUCLEO = "mariomina/mario-nucleo"
-SIN_TRABAJO = 3
-RAIZ = Path.home() / "Documentos" / "Mario"
+VERSION = "1.0.0"  # `copias_registrar.py` compara esta versión con la que anota `registrar.origen`
+REGISTRO = ".automejora/correcciones/correcciones.jsonl"
+REGISTRO_PROPIO = REGISTRO  # nombre de antes; lo siguen usando las pruebas
+GITATTRIBUTES = "correcciones.jsonl merge=union\n"
+# Repos públicos: la fila de una corrección nunca se escribe en ellos (cita a Mario y a otros repos). Gana a todo.
+REPOS_PUBLICOS = frozenset({"mariomina/.github", "escala-agencia/.github"})  # en minúsculas
+VISIBILIDAD = re.compile(r"^[ \t]*visibilidad:[ \t]*(p[uú]blico|privado)[ \t]*$", re.M | re.I)
 CLASE = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 ISSUE = re.compile(r"[\w.-]+/[\w.-]+#[1-9][0-9]*")
-TIPO = re.compile(r"^[ \t]*tipo-repo:[ \t]*([a-z-]+)[ \t]*$", re.M)
 # La variable de sesión nombra el arnés que anota.
 SESION_ARNES = (("CLAUDE_CODE_SESSION_ID", "claude"),)
-PODAR = {".git", "node_modules", ".venv", "__pycache__"}
 # Contrato C4: la forma del valor de `regla` dice su tipo. Un `ruff:<CÓDIGO>`, o una ruta bajo una carpeta de
 # prueba (con `::Clase::test` opcional), es de tipo check y tiene que resolver; cualquier otra cosa es de tipo
 # línea y la juzga quien la lee.
 RUFF = re.compile(r"ruff:([A-Z]+[0-9]+)")
-RUFF_TOML = "automejora/ruff.toml"
-# Las mismas carpetas que recorre el bucle de tests de `.github/workflows/pr.yml`; `tests/test_registrar.py` lo
-# comprueba. Cuando S1 traiga `automejora/comprobar.py` (AD-59), la lista pasa allí y esta se borra.
+RUFF_TOML = ".automejora/ruff.toml"
+# Las mismas carpetas que recorre el bucle de tests del CI.
 CARPETAS_DE_PRUEBA = ("tests", "*/tests", "skills/*/*/tests", "bots/*/tests", "adaptadores/*/tests")
 
 
@@ -100,16 +93,6 @@ def raiz_git():
     return Path(raiz)
 
 
-def registro_activo(raiz, nucleo):
-    """False si el perfil del `tipo-repo` del repo dice `registro: false`; sin cabecera o sin perfil, True."""
-    agentes = raiz / "AGENTS.md"
-    tipo = TIPO.search(agentes.read_text(encoding="utf-8")) if agentes.is_file() else None
-    perfil = nucleo / "perfiles" / f"{tipo.group(1)}.json" if tipo else None
-    if perfil is None or not perfil.is_file():
-        return True
-    return json.loads(perfil.read_text(encoding="utf-8")).get("registro", True) is not False
-
-
 def clase(texto):
     if not CLASE.fullmatch(texto):
         raise argparse.ArgumentTypeError(f"{texto!r}: la clase va en kebab-case (p. ej. de-dentro-afuera)")
@@ -124,7 +107,7 @@ def lineas_pedidas(texto):
 
 def issue(texto):
     if texto and not ISSUE.fullmatch(texto):
-        raise argparse.ArgumentTypeError(f"{texto!r}: la issue va como owner/repo#n (p. ej. mariomina/mario-nucleo#20)")
+        raise argparse.ArgumentTypeError(f"{texto!r}: la issue va como owner/repo#n (p. ej. o/r#20)")
     return texto
 
 
@@ -218,7 +201,7 @@ def _mas_especifico(codigo, prefijos):
     return max((0 if p == "ALL" else len(p) for p in prefijos if p == "ALL" or codigo.startswith(p)), default=-1)
 
 
-def _ruff_activa(codigo, nucleo):
+def _ruff_activa(codigo, raiz):
     """Vacío si `automejora/ruff.toml` activa ese código; si no, qué falta.
 
     Como ruff, gana el prefijo más específico y el empate lo gana `ignore`: con `select = ["F811"]` e
@@ -228,7 +211,7 @@ def _ruff_activa(codigo, nucleo):
     (`ruff:F99999` con `select = ["F"]`) resuelve. Saber si el código existe exige preguntárselo a ruff, que
     este repo no instala todavía: lo trae la historia 8.1 de E08 con `automejora/comprobar.py` (AD-54).
     """
-    toml = nucleo / RUFF_TOML
+    toml = raiz / RUFF_TOML
     if not toml.is_file():
         return f"la `regla` nombra `ruff:{codigo}` y no existe `{RUFF_TOML}`"
     try:
@@ -287,16 +270,16 @@ def _recogible(fuente, ruta, nombres):
     return f"la `regla` nombra `{solo}`, que `{ruta}` no define ni como clase ni como test"
 
 
-def resuelve(regla, raiz, nucleo=NUCLEO):
+def resuelve(regla, raiz):
     """Vacío si esa `regla` de tipo check resuelve; si no, qué le falta, en una frase (AD-58).
 
     Resolver es que el check exista y tenga la forma de lo que un corredor recoge: el código de ruff activo,
     el archivo `test*.py` en disco y, si la `regla` lo nombra, la clase o el test (nombre que empieza por
-    `test`) que haya tras `::`. Los límites de mirar la forma están en `automejora/README.md`.
+    `test`) que haya tras `::`. Los límites de mirar la forma están en `agentes/automejora/README.md` de `mariomina/.github`.
     """
     valor = str(regla).strip()
     if m := RUFF.fullmatch(valor):
-        return _ruff_activa(m.group(1), nucleo)
+        return _ruff_activa(m.group(1), raiz)
     ruta, sep, cola = valor.partition("::")
     if not (raiz / ruta).is_file():
         return f"la `regla` nombra `{ruta}`, que no es un archivo de este repo"
@@ -311,13 +294,13 @@ def resuelve(regla, raiz, nucleo=NUCLEO):
     return _recogible((raiz / ruta).read_text(encoding="utf-8", errors="replace"), ruta, nombres)
 
 
-def validar_regla(regla, raiz, nucleo=NUCLEO):
+def validar_regla(regla, raiz):
     """Corta con 2 si el valor tiene forma de check y no resuelve (E08-REQ-25); el de tipo línea pasa."""
-    if es_check(regla) and (motivo := resuelve(regla, raiz, nucleo)):
+    if es_check(regla) and (motivo := resuelve(regla, raiz)):
         salir(f"registrar.py: {motivo}; arréglalo o escribe la regla en palabras, que es de tipo línea", 2)
 
 
-def checks(a, nucleo=NUCLEO):
+def checks(a):
     """Resuelve las `regla` de tipo check del registro; sale con 1 nombrando `archivo:línea` (E08-REQ-26).
 
     El aviso trae también el número de fila, que es lo que toma `regla <n>`: una línea en blanco separa las
@@ -328,7 +311,7 @@ def checks(a, nucleo=NUCLEO):
     ser JSON válido.
     """
     raiz = raiz_git()
-    registro = raiz / ".nucleo" / "correcciones.jsonl"
+    registro = raiz / REGISTRO
     nombre = registro.relative_to(raiz)
     solo = None if a.lineas is None else {int(n) for n in a.lineas.split(",") if n.strip()}
     mirados, rotas = 0, 0
@@ -336,7 +319,7 @@ def checks(a, nucleo=NUCLEO):
         if not es_check(fila.dato.get("regla")):
             continue
         mirados += 1
-        if motivo := resuelve(str(fila.dato["regla"]).strip(), raiz, nucleo):
+        if motivo := resuelve(str(fila.dato["regla"]).strip(), raiz):
             print(f'{nombre}:{fila.linea}: {motivo}; es la fila {fila.n} (`registrar.py regla {fila.n} "…"`)',
                   file=sys.stderr)
             rotas += 1
@@ -354,44 +337,91 @@ def añadir(registro, fila):
     return n
 
 
-def anotar(a, nucleo):
+def visibilidad(raiz, repo):
+    """`(\"publico\"|\"privado\", aviso)` del repo, sin red salvo el último paso.
+
+    1) `REPOS_PUBLICOS`, que gana a todo; 2) la línea `visibilidad:` del `AGENTS.md`; 3) `gh api repos/<repo>`, si hay `gh`;
+    4) si nada lo dice, público: falla cerrada, para no escribir nunca una fila en un repo que lo sea.
+    """
+    if repo.lower() in REPOS_PUBLICOS:
+        return "publico", ""
+    agentes = raiz / "AGENTS.md"
+    if agentes.is_file() and (m := VISIBILIDAD.search(agentes.read_text(encoding="utf-8", errors="replace"))):
+        return ("privado" if m.group(1).lower() == "privado" else "publico"), ""
+    try:
+        r = subprocess.run(["gh", "api", f"repos/{repo}", "--jq", ".private"], capture_output=True, text=True,
+                           timeout=20, check=False)
+        if r.returncode == 0 and r.stdout.strip() in ("true", "false"):
+            return ("privado" if r.stdout.strip() == "true" else "publico"), ""
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    return "publico", (f"no sé si {repo} es público: se trata como público. Pon `visibilidad: privado` en su "
+                       "`AGENTS.md` si no lo es")
+
+
+def bot_de(bot_dir):
+    """Carpeta del bot que trabaja: `--bot-dir`, `ORCA_BOT` (una carpeta) o el directorio actual dentro de
+    `.orca/bots/<bot>/`. Sale con 2 si ninguno la identifica."""
+    candidatas = [bot_dir, os.environ.get("ORCA_BOT")]
+    for c in candidatas:
+        if c:
+            ruta = Path(os.path.expanduser(c)).resolve()
+            if not ruta.is_dir():
+                salir(f"registrar.py: no existe la carpeta del bot: {ruta}", 2)
+            return ruta
+    cwd = Path.cwd().resolve()
+    for p in (cwd, *cwd.parents):
+        if p.parent.name == "bots" and p.parent.parent.name == ".orca":
+            return p
+    salir("registrar.py: no sé qué bot trabaja; pasa --bot-dir <carpeta del bot>", 2)
+
+
+def anotar(a):
     raiz = raiz_git()
-    if not registro_activo(raiz, nucleo):
-        salir("registrar.py: el perfil de este repo tiene registro: false; no se anota aquí", 2)
     error, correcto = a.error.strip(), a.correcto.strip()
     if not error or not correcto:
         salir("registrar.py: el error y --correcto no pueden estar vacíos", 2)
-    validar_regla(a.regla.strip(), raiz, nucleo)
+    validar_regla(a.regla.strip(), raiz)
     repo = origin_de()
     if not repo:
-        salir("registrar.py: el repo no tiene remoto `origin`, así que la corrección no podría publicarse; anótala "
-              "desde un repo con remoto", 2)
-    fila = {"fecha": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            "arnes": a.arnes or arnes_de_sesion(os.environ), "repo": repo,
+        salir("registrar.py: el repo no tiene remoto `origin`; no se sabe de qué repo es la corrección", 2)
+    arnes = a.arnes or arnes_de_sesion(os.environ)
+    if (vis := visibilidad(raiz, repo))[1]:
+        print(f"registrar.py: {vis[1]}", file=sys.stderr)
+    if vis[0] == "publico":
+        bot = bot_de(a.bot_dir)
+        fila = {"fecha": datetime.now().astimezone().isoformat(timespec="seconds"), "arnes": arnes,
+                "bot": bot.name, "error": f"[{repo}] {error}", "correcto": correcto, "regla": a.regla.strip(),
+                "clase": a.clase, "item": (a.issue or "").rpartition("#")[2], "quien": a.quien.strip() or "Mario"}
+        registro = bot / "automejora" / "correcciones.jsonl"
+        registro.parent.mkdir(parents=True, exist_ok=True)
+        with cerrojo_de_carpeta(registro.parent):
+            n = añadir(registro, fila)
+        print(f"Anotada ({n} en {registro}); {repo} es público y la fila no va a su repo.")
+        return 0
+    fila = {"fecha": datetime.now(timezone.utc).isoformat(timespec="seconds"), "arnes": arnes, "repo": repo,
             "error": error, "correcto": correcto, "regla": a.regla.strip(),
             "clase": a.clase, "issue": a.issue or "",
             "quien": a.quien.strip() or os.environ.get("ORCA_AGENT_SESSION_ID", "")}
-    propio = raiz / REGISTRO_PROPIO
-    if propio.parent.is_dir():
-        with cerrojo_de_carpeta(propio.parent):
-            n = añadir(propio, fila)
-        print(f"Anotada ({n} en {propio}); inclúyela en un commit de la PR de este trabajo.")
-        return 0
-    with cerrojo(BUZON):
-        n = añadir(BUZON, fila)
-    print(f"Anotada ({n} en {BUZON}); `registrar.py publicar` la lleva a {repo}.")
+    propio = raiz / REGISTRO
+    propio.parent.mkdir(parents=True, exist_ok=True)
+    if not (propio.parent / ".gitattributes").exists():
+        (propio.parent / ".gitattributes").write_text(GITATTRIBUTES, encoding="utf-8")
+    with cerrojo_de_carpeta(propio.parent):
+        n = añadir(propio, fila)
+    print(f"Anotada ({n} en {propio}); inclúyela en un commit de la PR de este trabajo.")
     return 0
 
 
-def poner_regla(a, nucleo=NUCLEO):
+def poner_regla(a):
     """Pone la regla de la fila n. Si la fila ya tenía una, el cambio es un renombre o un recorte y conserva desde
     cuándo rige, así que las recaídas siguen contando; con `--nueva` es otra regla y la cuenta empieza ahora."""
     raiz = raiz_git()
-    registro = raiz / ".nucleo" / "correcciones.jsonl"
+    registro = raiz / REGISTRO
     regla = a.regla.strip()
     if not regla:
         salir("registrar.py: la regla no puede estar vacía", 2)
-    validar_regla(regla, raiz, nucleo)
+    validar_regla(regla, raiz)
     with cerrojo(registro):
         filas = lineas(registro)
         if not 1 <= a.n <= len(filas):
@@ -409,22 +439,6 @@ def poner_regla(a, nucleo=NUCLEO):
     print(f"Fila {a.n}: " + ("texto de la regla cambiado; conserva su fecha y sus recaídas (si es otra regla, repite "
                               "con --nueva)." if conserva else "regla puesta; rige desde ahora."))
     return 0
-
-
-def registros_de(raiz):
-    """`.nucleo/correcciones.jsonl` de cada copia bajo `raiz`, sin entrar en .git ni en dependencias."""
-    for carpeta, subcarpetas, archivos in os.walk(raiz):
-        subcarpetas[:] = sorted(d for d in subcarpetas if d not in PODAR)  # el orden del disco cambia
-        if os.path.basename(carpeta) == ".nucleo" and "correcciones.jsonl" in archivos:
-            yield Path(carpeta, "correcciones.jsonl")
-
-
-def identidad_de(registro):
-    """Identidad del repo de una copia: su `--git-common-dir`, igual en el worktree y en la copia del mismo repo."""
-    carpeta = registro.parent.parent
-    comun = subprocess.run(["git", "-C", str(carpeta), "rev-parse", "--path-format=absolute", "--git-common-dir"],
-                           capture_output=True, text=True, check=False)
-    return Path(comun.stdout.strip()).resolve() if comun.returncode == 0 and comun.stdout.strip() else carpeta.resolve()
 
 
 def clases_con_regla(filas):
@@ -558,30 +572,10 @@ def motivos(decision):
     return frases
 
 
-def unir_copias(copias):
-    """Filas de un repo que está en varias copias (cada una, una lista de `(línea cruda, fila)`). Cada fila cuenta las
-    veces que más se repite en una copia, no la suma: una fila que está en dos copias es una sola."""
-    vistas = {}
-    for copia in copias:
-        veces = {}
-        for linea, fila in copia:
-            veces[linea] = (veces.get(linea, (0, fila))[0] + 1, fila)
-        for linea, (n, fila) in veces.items():
-            if n > vistas.get(linea, (0, None))[0]:
-                vistas[linea] = (n, fila)
-    return [fila for n, fila in vistas.values() for _ in range(n)]
-
-
-def clases(a, nucleo):
-    local = raiz_git() / ".nucleo" / "correcciones.jsonl"
-    filas = leer(local)
+def clases(a):
+    filas = leer(raiz_git() / REGISTRO)
     cuenta = Counter(f.get("clase") for f in filas if f.get("clase"))
-    repos, reglas_del_nucleo = {identidad_de(local): [[(f.cruda, f.dato) for f in lineas(local)]]}, {}
-    if a.todos:
-        for ruta in registros_de(a.raiz):
-            repos.setdefault(identidad_de(ruta), []).append([(f.cruda, f.dato) for f in lineas(ruta)])
-        reglas_del_nucleo = reglas_vigentes(leer(nucleo / ".nucleo" / "correcciones.jsonl"))
-    candidatas = decidir([unir_copias(copias) for copias in repos.values()], reglas_del_nucleo)
+    candidatas = decidir([filas], {})
     marcadas = set()
     for nombre, n in cuenta.most_common():
         d = candidatas.get(nombre)
@@ -601,241 +595,20 @@ def clases(a, nucleo):
     return 1 if candidatas else 0
 
 
-def repartir(a):
-    origen = a.desde.read_bytes().split(b"\n")
-    filas = []
-    for n, linea in enumerate(origen, 1):
-        if not linea.strip():
-            continue
-        try:
-            fila = json.loads(linea)
-        except ValueError as e:
-            salir(f"{a.desde}:{n}: la fila no casa: JSON roto ({e}); no se copia nada", 1)
-        if not isinstance(fila, dict):
-            salir(f"{a.desde}:{n}: la fila no casa: no es un objeto JSON; no se copia nada", 1)
-        filas.append((linea, fila))
-    suyas = [linea for linea, fila in filas if fila.get("repo") in a.repo]
-    destino = a.a / ".nucleo" / "correcciones.jsonl"
-    with cerrojo(destino):
-        previas = Counter(f.cruda for f in lineas(destino))
-        nuevas = []
-        ya = 0
-        for linea in suyas:
-            if previas[linea]:
-                previas[linea] -= 1
-                ya += 1
-            else:
-                nuevas.append(linea)
-        if len(nuevas) + ya != len(suyas):
-            salir("registrar.py: las filas copiadas y las que ya estaban no suman las del repo", 1)
-        actual = destino.read_bytes() if destino.exists() else b""
-        with destino.open("ab") as f:
-            f.write((b"\n" if actual and not actual.endswith(b"\n") else b"") + b"".join(l + b"\n" for l in nuevas))
-        faltan = Counter(suyas) - Counter(f.cruda for f in lineas(destino))
-        if faltan:
-            salir(f"registrar.py: faltan {sum(faltan.values())} filas en {destino} tras copiar", 1)
-    pendientes = len(filas) - len(suyas)
-    print(f"{len(nuevas)} filas, {ya} ya estaban ({pendientes} del archivo global quedan para otros repos).")
-    return 0
-
-
-TITULO_PR = "docs(correcciones): añadir las correcciones pendientes"
-CUERPO_PR = f"""## Why
-Las correcciones de Mario se anotan en un buzón fuera de git. Esta PR las lleva al registro del repo.
-
-## What changed
-- `{REGISTRO}` gana al final las filas del buzón que faltaban. No cambia ninguna otra línea.
-
-## Verification
-- La abre y la actualiza `registrar.py publicar` de mario-nucleo, sin modelo. Antes comprueba que cada `regla` de tipo check resuelve.
-- Se fusiona sola solo si cumple las condiciones de `CONTRIBUTING.md` de `mariomina/.github`, «Fusión».
-"""
-
-
-class Fallo(Exception):
-    """Algo que `publicar` no pudo llevar a su repo; sus filas siguen en el buzón."""
-
-
-def api(repo, ruta="", metodo="GET", cuerpo=None, crudo=False):
-    """Respuesta de `repos/<repo><ruta>` como la App `automatizador`; None si una lectura da 404.
-
-    `crudo` pide el contenido de un archivo en bytes. Sin `GH_TOKEN` del entorno: el `gh` del núcleo lo respetaría y
-    la PR saldría con otra identidad.
-    """
-    orden = [str(NUCLEO / "github-app" / "bin" / "gh"), "api", "-X", metodo, f"repos/{repo}{ruta}"]
-    if crudo:
-        orden += ["-H", "Accept: application/vnd.github.raw+json"]
-    if cuerpo is not None:
-        orden += ["--input", "-"]
-    env = {k: v for k, v in os.environ.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN")}
-    env |= {"MARIO_HOME_AGENTE": env.get("MARIO_HOME_AGENTE") or "publicador", "MARIO_HOME_ROL": "automatizador",
-            "GH_REPO": repo}
-    try:
-        r = subprocess.run(orden, input=None if cuerpo is None else json.dumps(cuerpo).encode("utf-8"),
-                           capture_output=True, env=env, timeout=60, check=False)
-    except (OSError, subprocess.TimeoutExpired) as e:
-        raise Fallo(f"{metodo} {repo}{ruta}: {e}") from e
-    if r.returncode:
-        error = r.stderr.decode("utf-8", "replace").strip()
-        if metodo == "GET" and "HTTP 404" in error:
-            return None
-        raise Fallo(f"{metodo} {repo}{ruta}: {error}")
-    return r.stdout if crudo else json.loads(r.stdout or b"null")
-
-
-def identidad_de_fila(dato):
-    """La fila sin su regla: `regla <n>` puede cambiarla en la rama principal antes de que el buzón la suelte."""
-    return json.dumps({k: v for k, v in dato.items() if k not in ("regla", "regla_fecha")}, sort_keys=True)
-
-
-def sin_resolver_en(repo, sha, regla):
-    """Vacío si la `regla` resuelve en ese commit del repo; si no, qué falta. Evita una PR con el CI en rojo."""
-    if not es_check(regla):
-        return ""
-    with tempfile.TemporaryDirectory() as tmp:
-        ruta = regla.split("::", 1)[0]
-        contenido = None if RUFF.fullmatch(regla) else api(repo, f"/contents/{ruta}?ref={sha}", crudo=True)
-        if contenido is not None:
-            (Path(tmp) / ruta).parent.mkdir(parents=True)
-            (Path(tmp) / ruta).write_bytes(contenido)
-        return resuelve(regla, Path(tmp))
-
-
-def publicar_en(repo, principal, filas):
-    """Deja en la PR de `RAMA` las filas que faltan en la rama principal: (filas que ya están en ella, fallos)."""
-    ref = api(repo, f"/git/ref/heads/{principal}")
-    if ref is None:
-        raise Fallo(f"{repo}: no existe la rama {principal}")
-    sha = ref["object"]["sha"]
-    actual = api(repo, f"/contents/{REGISTRO}?ref={sha}", crudo=True) or b""
-    try:
-        publicadas = Counter(identidad_de_fila(json.loads(l)) for l in actual.split(b"\n") if l.strip())
-    except (ValueError, AttributeError) as e:
-        raise Fallo(f"{repo}: `{REGISTRO}` de {principal} tiene una línea rota ({e})") from e
-    vistas, nuevas, fallos = [], [], []
-    for fila in filas:
-        identidad = identidad_de_fila(fila.dato)
-        if publicadas[identidad]:
-            publicadas[identidad] -= 1
-            vistas.append(identidad)
-        elif motivo := sin_resolver_en(repo, sha, str(fila.dato.get("regla") or "")):
-            fallos.append(f"{repo}: fila {fila.n} del buzón retenida: {motivo}")
-        else:
-            nuevas.append(fila.cruda)
-    if not nuevas:
-        return vistas, fallos
-    deseado = actual + (b"\n" if actual and not actual.endswith(b"\n") else b"") + b"".join(l + b"\n" for l in nuevas)
-    abiertas = api(repo, f"/pulls?state=open&base={principal}&head={repo.split('/')[0]}:{RAMA}")
-    rama = api(repo, f"/git/ref/heads/{RAMA}")
-    if not (abiertas and rama and api(repo, f"/contents/{REGISTRO}?ref={rama['object']['sha']}", crudo=True) == deseado):
-        # Commit por la API: GitHub lo firma como la App. Un solo commit sobre la principal: sin conflictos.
-        base = api(repo, f"/git/commits/{sha}")["tree"]["sha"]
-        arbol = api(repo, "/git/trees", "POST", {"base_tree": base, "tree": [
-            {"path": REGISTRO, "mode": "100644", "type": "blob", "content": deseado.decode("utf-8")}]})["sha"]
-        commit = api(repo, "/git/commits", "POST", {"message": TITULO_PR, "tree": arbol, "parents": [sha]})["sha"]
-        if rama:
-            api(repo, f"/git/refs/heads/{RAMA}", "PATCH", {"sha": commit, "force": True})
-        else:
-            api(repo, "/git/refs", "POST", {"ref": f"refs/heads/{RAMA}", "sha": commit})
-    if abiertas:
-        url = abiertas[0]["html_url"]
-    else:
-        url = api(repo, "/pulls", "POST", {"title": TITULO_PR, "head": RAMA, "base": principal,
-                                           "body": CUERPO_PR})["html_url"]
-    print(f"{repo}: {len(nuevas)} filas en {url}")
-    return vistas, fallos
-
-
-def vaciar(buzon, vistas):
-    """Quita del buzón las filas vistas en la rama principal; las anotadas mientras tanto se quedan."""
-    vistas = Counter(vistas)
-    with cerrojo(buzon):
-        quedan = []
-        for fila in lineas(buzon):
-            identidad = identidad_de_fila(fila.dato)
-            if vistas[identidad]:
-                vistas[identidad] -= 1
-            else:
-                quedan.append(fila.cruda + b"\n")
-        tmp = buzon.with_name(buzon.name + ".tmp")
-        tmp.write_bytes(b"".join(quedan))
-        tmp.replace(buzon)
-
-
-def poner_al_dia():
-    """Avanza las copias limpias del núcleo, la de Mario incluida; vacío si fue bien."""
-    try:
-        r = subprocess.run([sys.executable, "-I", str(NUCLEO / "git" / "actualizar_copias.py"), str(NUCLEO)],
-                           capture_output=True, text=True, timeout=300, check=False)
-    except (OSError, subprocess.TimeoutExpired) as e:
-        return f"actualizar_copias.py: {e}"
-    print(r.stdout, end="")
-    return f"actualizar_copias.py: {r.stderr.strip()}" if r.returncode else ""
-
-
-def publicar(buzon):
-    """Una pasada: una PR por repo con lo que falta en su rama principal. Repetirla no duplica nada.
-
-    Las filas de un repo público van al registro del núcleo, que es privado: citan a Mario y a otros repos.
-    """
-    with cerrojo(buzon):
-        filas = lineas(buzon)
-    fallos, destinos, por_destino = [], {}, {}
-    for repo in dict.fromkeys(str(f.dato.get("repo")) for f in filas):
-        try:
-            datos = api(repo)
-            if datos and not datos["private"]:
-                datos = api(REPO_NUCLEO)
-            if not datos:
-                raise Fallo(f"{repo}: no existe o la App no lo ve")
-            destinos[repo] = (datos["full_name"], datos["default_branch"])
-        except Fallo as e:
-            fallos.append(str(e))
-    for fila in filas:
-        if destino := destinos.get(str(fila.dato.get("repo"))):
-            por_destino.setdefault(destino, []).append(fila)
-    vistas = []
-    for (repo, principal), suyas in por_destino.items():
-        try:
-            ya, mal = publicar_en(repo, principal, suyas)
-            vistas += ya
-            fallos += mal
-        except Fallo as e:
-            fallos.append(str(e))
-    if vistas:
-        vaciar(buzon, vistas)
-    if mal := poner_al_dia():
-        fallos.append(mal)
-    print(f"{len(filas)} filas en el buzón, {len(vistas)} ya estaban en su rama principal y salen de él.")
-    for fallo in fallos:
-        print(f"✗ {fallo}", file=sys.stderr)
-    return 1 if fallos else 0
-
-
-def orden_publicar(a):
-    if not a.aviso:
-        return publicar(a.buzon)
-    try:
-        fallo = publicar(a.buzon)
-    except (Exception, SystemExit) as e:  # noqa: BLE001 - para Orca, cualquier código que no sea 0 es «nada que hacer»
-        print(f"✗ {type(e).__name__}: {e}", file=sys.stderr)
-        fallo = 1
-    return 0 if fallo else SIN_TRABAJO
-
-
-def main(argv=None, nucleo=NUCLEO):
+def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument("--version", action="version", version=VERSION)
     s = p.add_subparsers(dest="orden", required=True)
-    o = s.add_parser("anotar", help="añade una fila al buzón, o al registro de `.automejora/correcciones/` si el repo lo tiene")
+    o = s.add_parser("anotar", help="añade una fila: al registro del repo si es privado; al del bot si es público")
     o.add_argument("error", help="qué hizo mal el agente, en una frase")
     o.add_argument("--correcto", required=True, help="qué quería Mario")
     o.add_argument("--clase", type=clase, required=True, help="regla que el agente incumplió, en kebab-case; reutiliza una de `clases`")
     o.add_argument("--issue", type=issue, help="issue de la tarea en curso (owner/repo#n)")
-    o.add_argument("--arnes", choices=["claude", "claudian", "otro"],
+    o.add_argument("--arnes", choices=["claude", "codex", "opencode", "claudian", "otro"],
                    help="arnés que anota; sin él, el de la sesión (CLAUDE_CODE_SESSION_ID → claude, ninguno → otro)")
-    o.add_argument("--quien", default="",
-                   help="bot o agente que anota; sin él, la sesión de Orca (ORCA_AGENT_SESSION_ID)")
+    o.add_argument("--quien", default="", help="quién corrige; en un repo privado, sin él, la sesión de Orca; en el registro de un bot, Mario")
     o.add_argument("--regla", default="", help="check, test o línea que ya lo cubre")
+    o.add_argument("--bot-dir", help="carpeta del bot que trabaja: solo hace falta si el repo es público")
     o = s.add_parser("regla", help="pone la regla de la fila n")
     o.add_argument("n", type=int, help="número de fila (la 1 es la primera)")
     o.add_argument("regla", help="check, test o línea que lo cubre (`ruta` o `ruta::Clase::test`)")
@@ -844,21 +617,9 @@ def main(argv=None, nucleo=NUCLEO):
     o = s.add_parser("checks", help="resuelve las `regla` de tipo check; sale con 1 si una no resuelve")
     o.add_argument("--lineas", type=lineas_pedidas,
                    help="solo esas líneas del registro, separadas por comas (las que añade una PR)")
-    o = s.add_parser("clases", help="filas por clase; sale con 1 si una clase repetida no tiene regla")
-    o.add_argument("--todos", action="store_true", help="lee también las copias bajo --raiz, sin copiar nada")
-    o.add_argument("--raiz", type=Path, default=RAIZ, help=f"carpeta donde buscar copias (por defecto {RAIZ})")
-    o = s.add_parser("repartir", help="copia las filas de un repo del archivo global a su copia")
-    o.add_argument("--desde", type=Path, default=GLOBAL, help=f"archivo global, solo lectura (por defecto {GLOBAL})")
-    o.add_argument("--repo", action="append", required=True, help="owner/repo cuyas filas se copian; repetible")
-    o.add_argument("--a", type=Path, required=True, help="raíz de la copia de destino")
-    o = s.add_parser("publicar", help="lleva las filas del buzón a su repo, por una PR; sin modelo")
-    o.add_argument("--aviso", action="store_true",
-                   help=f"códigos para el precheck de Orca: 0 si algo falló, {SIN_TRABAJO} si no hay nada que mirar")
-    o.add_argument("--buzon", type=Path, default=BUZON, help=f"por defecto {BUZON}")
+    s.add_parser("clases", help="filas por clase; sale con 1 si una clase repetida no tiene regla")
     a = p.parse_args(argv)
-    return {"anotar": lambda: anotar(a, nucleo), "regla": lambda: poner_regla(a, nucleo),
-            "checks": lambda: checks(a, nucleo), "clases": lambda: clases(a, nucleo),
-            "repartir": lambda: repartir(a), "publicar": lambda: orden_publicar(a)}[a.orden]()
+    return {"anotar": anotar, "regla": poner_regla, "checks": checks, "clases": clases}[a.orden](a)
 
 
 if __name__ == "__main__":
