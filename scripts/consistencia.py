@@ -7,14 +7,18 @@ Mira solo las líneas que añade la PR (como `secretos.py`): un repo con histori
   del repo y que no existe en el checkout. Solo rutas simples: sin `~`, `/`, `$`, `.` iniciales ni URL.
 No se miran `CHANGELOG.md`, `_bmad-output/`, `docs/investigaciones/`, `.nucleo/` ni `.agentes/correcciones/` (registro de
 correcciones: filas copiadas byte a byte, E04 de mario-nucleo), la lista, ni `scripts/tests/` (historia o datos de prueba).
+Tampoco lo que BMAD escribe en la carpeta `core.output_folder` del repo (`RE_SALIDA_BMAD`): una historia nombra archivos
+aún por crear. El resto de esa carpeta (`docs/guia.md`) sí se mira.
 Falla con `::error file=<archivo>,line=<n>::<motivo>` y sale con 1.
 Uso en CI: GH_TOKEN=… GITHUB_REPOSITORY=dueño/repo python3 -I scripts/consistencia.py <número de PR>
 Uso local: git diff origin/main...HEAD | python3 -I scripts/consistencia.py --diff [archivo ...]   (raíz = cwd)
 Solo biblioteca estándar.
 """
 import importlib.util
+import posixpath
 import re
 import sys
+import tomllib
 from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
@@ -26,6 +30,16 @@ RE_LINEA = re.compile(r":\d+(?:-\d+)?$")
 IGNORADOS_PREFIJO = ("_bmad-output/", "docs/investigaciones/", ".nucleo/", ".agentes/correcciones/", "scripts/tests/")
 IGNORADOS_EXACTOS = ("scripts/nombres_viejos.txt",)
 IGNORADOS_NOMBRE = ("CHANGELOG.md",)
+# De mayor a menor prioridad: el override del repo manda sobre el archivo de `bmad setup`.
+CONFIG_BMAD = ("_bmad/custom/config.toml", "_bmad/config.toml")
+# Lo que BMAD 7.2 escribe bajo `output_folder`: el árbol de tickets, las carpetas fijas de sus skills, un documento
+# suelto (`<id>-<slug>/<id>-<slug>.md`), los DESIGN.md y EXPERIENCE.md que las plantillas de bmad-method escriben a su
+# lado (`companions`) y, sin iniciativa activa, los planes y el trabajo diferido.
+RE_SALIDA_BMAD = re.compile(
+    r"(?:(?:program|initiative|epic)-[^/]+|backlog|raw|notes|eval-reports|party-mode|branding)/.+"
+    r"|(?:ux-system|ux-epic|ux-quick|website-design)-[^/]+/(?:DESIGN|EXPERIENCE)\.md|design-direction-[^/]+/DESIGN\.md"
+    r"|([^/]+-[^/]+)/\1\.md|plan-[^/]+\.md|deferred-work\.md"
+)
 
 
 def hermano(nombre):
@@ -56,7 +70,24 @@ def patron(nombre):
     return re.compile(rf"(?<![\w-]){n}(?![\w-])"), enlaces
 
 
-def ignorado(archivo):
+def carpeta_bmad(raiz):
+    """La carpeta `core.output_folder` del repo, relativa a la raíz y con `/` final; None si no la fija."""
+    for config in CONFIG_BMAD:
+        ruta = raiz / config
+        if not ruta.is_file():
+            continue
+        try:
+            valor = tomllib.loads(ruta.read_text(encoding="utf-8")).get("core", {}).get("output_folder")
+        except tomllib.TOMLDecodeError as e:
+            sys.exit(f"::error file={config}::Consistencia: TOML no válido: {e}")
+        if valor:
+            return posixpath.normpath(valor.removeprefix("{project-root}").lstrip("/")) + "/"
+    return None
+
+
+def ignorado(archivo, bmad=None):
+    if bmad and archivo.startswith(bmad) and RE_SALIDA_BMAD.fullmatch(archivo[len(bmad):]):
+        return True
     return (
         archivo.startswith(IGNORADOS_PREFIJO)
         or archivo in IGNORADOS_EXACTOS
@@ -85,9 +116,10 @@ def rutas_inexistentes_en(linea, raiz):
 def revisar(archivos, raiz, nombres):
     """Los errores `(archivo, línea, motivo)` de las líneas añadidas `{archivo: {n: texto}}`."""
     patrones = {n: patron(n) for n in nombres}
+    bmad = carpeta_bmad(raiz)
     errores = []
     for archivo, lineas in sorted(archivos.items()):
-        if ignorado(archivo):
+        if ignorado(archivo, bmad):
             continue
         for n, texto in sorted(lineas.items()):
             for nombre in nombres_viejos_en(texto, patrones):
