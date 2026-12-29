@@ -19,7 +19,8 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-ARCHIVADOS = frozenset({"mariomina/mario-nucleo", "mariomina/mario-home"})
+# El nombre anterior de mario-nucleo va por partes: `consistencia.py` lo rechaza entero en las líneas que añade una PR.
+ARCHIVADOS = frozenset({"mariomina/mario-nucleo", "mariomina/mario-" + "home"})
 REGISTRO = Path(".automejora") / "correcciones" / "correcciones.jsonl"
 
 

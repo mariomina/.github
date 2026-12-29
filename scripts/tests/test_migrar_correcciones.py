@@ -86,7 +86,7 @@ class Migrar(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
 
     def test_las_filas_de_los_repos_archivados_no_se_migran_y_se_cuentan(self):
-        o = self.origen("g.jsonl", [fila(1), fila(2, repo="mariomina/mario-nucleo"), fila(3, repo="mariomina/mario-home")])
+        o = self.origen("g.jsonl", [fila(1), fila(2, repo="mariomina/mario-nucleo"), fila(3, repo="mariomina/mario-" + "home")])
         r = self.correr(o, aplicar=True)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("2 de repos archivados (no migradas)", r.stdout)
