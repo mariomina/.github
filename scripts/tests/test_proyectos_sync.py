@@ -16,7 +16,11 @@ with mock.patch.dict(os.environ, {"GH_TOKEN": "t"}):
     spec.loader.exec_module(ps)
 
 AHORA = dt.datetime.now(dt.timezone.utc)
-HACE_7 = (AHORA - dt.timedelta(days=7)).timestamp()
+
+
+def hace_7():
+    """Se calcula al comparar: con la suite larga, la hora de importar el módulo ya se ha quedado atrás."""
+    return (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=7)).timestamp()
 
 
 def hace(dias):
@@ -106,10 +110,10 @@ class LogPublico(unittest.TestCase):
 
 class Corte(unittest.TestCase):
     def test_sin_elementos_son_7_dias(self):
-        self.assertAlmostEqual(ps.corte([]).timestamp(), HACE_7, delta=5)
+        self.assertAlmostEqual(ps.corte([]).timestamp(), hace_7(), delta=5)
 
     def test_un_alta_reciente_no_acorta_los_7_dias(self):
-        self.assertAlmostEqual(ps.corte([item("a", issue(1), hace(0))]).timestamp(), HACE_7, delta=5)
+        self.assertAlmostEqual(ps.corte([item("a", issue(1), hace(0))]).timestamp(), hace_7(), delta=5)
 
     def test_sin_altas_hace_30_dias_mira_hasta_la_ultima(self):
         d = ps.corte([item("a", issue(1), hace(40)), item("b", issue(2), hace(30)), item("c", None, None)])
@@ -147,7 +151,7 @@ class AltaDeCerradasYPR(unittest.TestCase):
         falso = GraphQLFalso([])
         sincronizar(falso, dry=True)
         (v,) = falso.consultas(ps.CERRADAS)
-        self.assertAlmostEqual(dt.datetime.fromisoformat(v["desde"].replace("Z", "+00:00")).timestamp(), HACE_7,
+        self.assertAlmostEqual(dt.datetime.fromisoformat(v["desde"].replace("Z", "+00:00")).timestamp(), hace_7(),
                                delta=5)
 
     def test_las_pr_dejan_de_paginar_al_pasar_el_corte(self):
