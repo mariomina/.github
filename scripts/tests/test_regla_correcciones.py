@@ -1,5 +1,6 @@
 """T11: la regla común de «Correcciones» (comunes.md y AGENTS.md) y lo que ya no debe nombrar ni exigir."""
 import re
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -47,6 +48,23 @@ class ReglaDeCorrecciones(unittest.TestCase):
     def test_el_instalador_no_exige_automejora(self):
         texto = (RAIZ / "agentes" / "permisos" / "instalar.py").read_text(encoding="utf-8")
         self.assertNotIn("automejora/registrar.py", texto)
+
+    def test_n1_el_grep_del_hecho_cuando_b_sale_vacio(self):
+        """La orden (b) de la spec, tal cual está escrita, no devuelve nada."""
+        spec = (RAIZ / "docs" / "registro-unico" / "spec-registro-unico.md").read_text(encoding="utf-8")
+        m = re.search(r"\(b\) `(grep -rn [^`]+)`", spec)
+        self.assertTrue(m, "la spec no trae la orden grep del criterio (b)")
+        orden = m.group(1).replace('\\|', '|')
+        self.assertIn("--exclude=instalar.py", orden)
+        r = subprocess.run(orden, shell=True, cwd=RAIZ, capture_output=True, text=True, executable="/bin/bash")
+        self.assertEqual((r.returncode, r.stdout), (1, ""), r.stdout)  # grep sin coincidencias sale con 1
+
+    def test_n1_instalar_py_solo_nombra_el_nucleo_en_la_guarda_de_enlaces(self):
+        lineas = [l for l in (RAIZ / "agentes" / "permisos" / "instalar.py").read_text(encoding="utf-8").splitlines()
+                  if "mario-nucleo" in l]
+        self.assertEqual(len(lineas), 4)
+        for l in lineas:
+            self.assertNotIn("automejora", l)
 
 
 if __name__ == "__main__":

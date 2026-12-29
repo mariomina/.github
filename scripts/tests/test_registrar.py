@@ -658,6 +658,21 @@ class Visibilidad(Base):
         self.assertFalse((repo / ".automejora").exists())
         self.assertFalse((self.bot / "automejora").exists())
 
+    def test_n2_sin_origin_no_se_sabe_de_que_repo_es_y_sale_2_sin_escribir(self):
+        """La spec (sec. 2, visibilidad) y el código dicen lo mismo: sin `origin` no hay `owner/repo`, rc 2, nada escrito."""
+        spec = SPEC.read_text(encoding="utf-8")
+        self.assertIn("**sin `origin`**", spec)
+        self.assertIn("`anotar` sale con 2", spec)
+        self.assertNotIn("o no hay `origin`, **público**", spec)
+        for agentes in ("visibilidad: privado\n", "visibilidad: publico\n", None):
+            with self.subTest(agentes=agentes):
+                repo = self.repo(nombre=f"s{bool(agentes)}{agentes and agentes[-8:-1]}", origin=None, agentes=agentes)
+                r = self.anotar(repo, "hizo X", "quería Y", "una-clase", "--bot-dir", str(self.bot))
+                self.assertEqual(r.returncode, 2)
+                self.assertIn("no tiene remoto `origin`", r.stderr)
+                self.assertFalse((repo / ".automejora").exists())
+                self.assertFalse((self.bot / "automejora").exists())
+
     def test_t3_bot_dir_que_no_existe_sale_2(self):
         repo = self.repo(origin="https://github.com/mariomina/.github.git", agentes=None)
         r = self.anotar(repo, "hizo X", "quería Y", "una-clase", "--bot-dir", str(self.tmp / "no-hay"))
@@ -735,6 +750,39 @@ class Importable(Base):
         self.assertEqual(r.returncode, 1, r.stdout)  # 2 filas sin regla: candidata
         self.assertIn("2  x", r.stdout)
         self.assertEqual(sorted(p.name for p in otro_home.iterdir()), [], "escribió en el HOME")
+
+    def test_n3_el_commit_del_origen_contiene_exactamente_el_registrar_copiado(self):
+        origen = json.loads((RAIZ / ".automejora" / "registrar.origen").read_text(encoding="utf-8"))
+        commit = origen["commit"]
+        self.assertRegex(commit, r"^[0-9a-f]{40}$")
+        git = ["git", "-C", str(RAIZ)]
+        if subprocess.run(git + ["cat-file", "-e", f"{commit}^{{commit}}"], capture_output=True).returncode != 0:
+            self.skipTest("el commit del origen no está en este clon (checkout superficial o tras el squash)")
+        blob = subprocess.run(git + ["show", f"{commit}:agentes/automejora/registrar.py"], capture_output=True, check=True).stdout
+        self.assertEqual(hashlib.sha256(blob).hexdigest(), origen["sha256"], "el registrar.py de ese commit no es el copiado")
+        self.assertNotEqual(commit, "a00704a52ea828cbd6dfec74be80a2a9d97e298a", "a00704a trae el registrar.py de #150, no el 1.0.0")
+
+    def test_n3_copiar_registrar_anota_el_commit_que_contiene_el_canonico_y_no_el_head(self):
+        sys.path.insert(0, str(RAIZ / "scripts"))
+        import copiar_registrar
+        git = lambda *a: subprocess.run(["git", "-C", str(self.tmp / "clon"), *a], check=True, capture_output=True, text=True,  # noqa: E731
+                                        env={**self.env, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+                                             "GIT_COMMITTER_EMAIL": "t@t"}).stdout.strip()
+        clon = self.tmp / "clon"
+        (clon / "agentes" / "automejora").mkdir(parents=True)
+        canonico = clon / "agentes" / "automejora" / "registrar.py"
+        canonico.write_text('VERSION = "1.0.0"\n')
+        git("init", "-q", "-b", "main")
+        git("add", "agentes")
+        git("commit", "-q", "-m", "canónico")
+        con_el_canonico = git("rev-parse", "HEAD")
+        (clon / "otro.txt").write_text("x")
+        git("add", "otro.txt")
+        git("commit", "-q", "-m", "otra cosa")
+        self.assertNotEqual(git("rev-parse", "HEAD"), con_el_canonico)
+        self.assertEqual(copiar_registrar.commit_de(canonico), con_el_canonico)
+        canonico.write_text('VERSION = "1.0.0"\n# sin confirmar\n')
+        self.assertEqual(copiar_registrar.commit_de(canonico), "", "con cambios sin confirmar ningún commit contiene esos bytes")
 
     def test_la_copia_de_este_repo_esta_al_dia(self):
         r = subprocess.run([sys.executable, "-I", str(RAIZ / "scripts" / "copias_registrar.py"), "--repo", str(RAIZ)],
