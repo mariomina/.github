@@ -37,7 +37,7 @@ class Casa(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.casa = Path(tmp.name).resolve()
-        shutil.copytree(PERMISOS, self.casa / ".agents/permisos")
+        shutil.copytree(PERMISOS.parent, self.casa / ".agents")
 
     def poner(self, ruta, texto):
         r = self.casa / ruta
@@ -92,7 +92,7 @@ class Instalador(Casa):
         self.assertEqual((perfil[0], len(perfil)), ("$defaults", 2))
         oc = json.loads(self.leer(".config/opencode/opencode.json"))
         self.assertEqual((oc["provider"], oc["permissions"][0]["effect"]), ({"a": 1}, "ask"))
-        self.assertLessEqual({"orca-status", "agents-ordenes"}, set(json.loads(self.leer(".gemini/config/hooks.json"))))
+        self.assertEqual({"orca-status", "agents-denegar", "agents-ordenes"}, set(json.loads(self.leer(".gemini/config/hooks.json"))))
 
     def test_una_frase_vieja_se_sustituye(self):
         self.instalar()

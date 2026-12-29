@@ -19,7 +19,7 @@ AHORA = dt.datetime.now(dt.timezone.utc)
 
 
 def hace_7():
-    """Se calcula al comparar: con la suite larga, la hora de importar el módulo ya se ha quedado atrás."""
+    """Ahora, no al importar: con otras pruebas por delante pasan más de los 5 s de margen."""
     return (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=7)).timestamp()
 
 

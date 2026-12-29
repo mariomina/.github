@@ -1,4 +1,8 @@
 {
+  "archivos": [".env"],
+  "archivos_con_sufijo": [".env"],
+  "excepto": [".env.example"],
+  "carpetas": ["secrets"],
   "ordenes": [
     "gh repo delete",
     "gh repo archive",
