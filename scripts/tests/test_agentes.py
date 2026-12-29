@@ -11,7 +11,7 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 
 AGENTES = Path(__file__).resolve().parents[2] / "agentes"
-DENEGADAS = [".env", "sub/.env", "/x/.env", ".env.local", "sub/.env.e", ".env.examples", "secrets/a", "/x/secrets/b/c"]
+DENEGADAS = [".env", "sub/.env", "/x/.env", ".env.local", "sub/.env.e", ".env.examples", ".env.", "sub/.env.", "secrets/a", "/x/secrets/b/c"]
 LEGIBLES = ["a.txt", ".env.example", "sub/.env.example", "x.env.md", "secrets.py", ".envrc"]
 
 
@@ -70,7 +70,9 @@ class Instalador(Casa):
     def test_conserva_lo_ajeno(self):
         self.instalar()
         for s in (".claude/settings.json", ".config/orca/claude-profiles/p1/home/settings.json"):
-            self.assertIn("Read(//**/.env)", json.loads(self.leer(s))["permissions"]["deny"])
+            deny = json.loads(self.leer(s))["permissions"]["deny"]
+            self.assertEqual([p for p in deny if p.startswith("Read(")], [
+                "Read(//**/.env)", "Read(//**/secrets/**)", "Read(**/.env.*)", "Read(!**/.env.example)"])
         claude = json.loads(self.leer(".claude/settings.json"))
         self.assertEqual((claude["model"], claude["permissions"]["deny"][0]), ("x", "Agent(claude)"))
         self.assertEqual(self.leer(".claude/rules/pstack-models.md.anterior"), "viejo")
@@ -91,6 +93,18 @@ class Instalador(Casa):
                 self.poner(ruta, bueno.replace(viejo, viejo.replace("env", "otro").replace("hook-", "x-")))
                 self.assertIn(ruta, self.instalar("--comprobar", rc=1))
                 self.poner(ruta, bueno)
+
+    def test_reglas_del_nucleo_en_claude_frenan_las_comunes(self):
+        nucleo = self.casa / ".claude/rules/mario-nucleo.md"
+        nucleo.symlink_to(self.poner("nucleo.md", "núcleo"))
+        self.assertIn("comunes.md: no se instala", self.instalar())
+        self.assertFalse((self.casa / ".claude/rules/comunes.md").exists())
+        self.assertTrue((self.casa / ".claude/rules/pstack-models.md").is_symlink())
+        self.assertIn("comunes.md: no se instala", self.instalar("--comprobar", rc=1))
+        nucleo.unlink()
+        self.instalar()
+        self.assertTrue((self.casa / ".claude/rules/comunes.md").is_symlink())
+        self.instalar("--comprobar")
 
     def test_agents_md_enlazado_no_se_toca(self):
         nucleo = self.poner("nucleo.md", "núcleo")
@@ -117,7 +131,10 @@ class Instalador(Casa):
 
     def test_patrones_de_codex_y_opencode(self):
         self.instalar()
-        perfil = tomllib.loads(self.leer(".codex/config.toml"))["permissions"]["comun"]["filesystem"][":workspace_roots"]
+        sistema = tomllib.loads(self.leer(".codex/config.toml"))["permissions"]["comun"]["filesystem"]
+        perfil = sistema[":workspace_roots"]
+        # Fuera del workspace, los mismos patrones sobre la carpeta personal.
+        self.assertEqual({k: v for k, v in sistema.items() if k.startswith("~")}, {"~/" + p: "deny" for p in perfil})
         permisos = json.loads(self.leer(".config/opencode/opencode.json"))["permissions"]
 
         def codex(ruta):
@@ -130,6 +147,18 @@ class Instalador(Casa):
                 self.assertTrue(f(ruta), (f.__name__, ruta))
             for ruta in LEGIBLES:
                 self.assertFalse(f(ruta), (f.__name__, ruta))
+
+    def test_shell_de_opencode(self):
+        self.instalar()
+        permisos = json.loads(self.leer(".config/opencode/opencode.json"))["permissions"]
+
+        def shell(orden):
+            return [r["effect"] for r in permisos if r["action"] == "shell" and fnmatchcase(orden, r["resource"])][-1]
+        for ruta in DENEGADAS:
+            for orden in (f"cat {ruta}", f"cat '{ruta}'", f'head -1 "{ruta}" a.txt'):
+                self.assertEqual(shell(orden), "deny", orden)
+        for orden in ("cat a.txt", "grep process.env src/a.js", "cat secrets.py"):
+            self.assertEqual(shell(orden), "ask", orden)
 
 
 class Hook(Casa):

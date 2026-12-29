@@ -6,6 +6,7 @@
 
 Escribe solo lo suyo y conserva lo demás. Ejecutarlo dos veces deja lo mismo. Los archivos se calculan todos antes de
 escribir el primero: si uno no se puede leer, no se toca ninguno. Un agente sin carpeta de configuración se omite.
+Mientras Claude Code tenga rules/mario-nucleo.md no se le enlaza comunes.md: lo dice, y --comprobar sale con 1.
 """
 import json
 import os
@@ -29,7 +30,7 @@ class Plan:
     """Cambios pendientes: nada se escribe hasta `aplicar`."""
 
     def __init__(self):
-        self.textos, self.enlaces, self.avisos = {}, {}, []
+        self.textos, self.enlaces, self.avisos, self.frenados = {}, {}, [], []
 
     def texto(self, ruta, nuevo):
         if not ruta.exists() or ruta.read_text(encoding="utf-8") != nuevo:
@@ -117,7 +118,12 @@ def claude(plan, casa, d):
     bases = [b for b in bases if b.is_dir()]
     for carpeta in dict.fromkeys((b / "rules").resolve() for b in bases):
         for r in reglas():
-            plan.enlace(carpeta / r.name, r)
+            nucleo = carpeta / "mario-nucleo.md"
+            if r.name == "comunes.md" and os.path.lexists(nucleo):
+                plan.frenados.append(f"{carpeta / r.name}: no se instala mientras exista {nucleo}, porque sus reglas se "
+                                     "contradicen. Al quitarlo, volver a ejecutar.")
+            else:
+                plan.enlace(carpeta / r.name, r)
 
     def cambio(datos):
         deny = datos.setdefault("permissions", {}).setdefault("deny", [])
@@ -140,7 +146,7 @@ def patrones_codex(d):
             continue
         s = libres[0]
         pats += [f"**/{base}.{s[:i]}[!{s[i]}]*" for i in range(len(s))]
-        pats += [f"**/{base}.{s[:i]}" for i in range(1, len(s))] + [f"**/{base}.{s}?*"]
+        pats += [f"**/{base}.{s[:i]}" for i in range(len(s))] + [f"**/{base}.{s}?*"]
     return pats
 
 
@@ -276,11 +282,13 @@ def main(argv):
         return 1
     for a in plan.avisos:
         print(f"Aviso: {a}")
+    for f in plan.frenados:
+        print(f"Pendiente: {f}")
     for r in plan.pendientes():
         print(f"{'Falta' if argv else 'Escrito'}: {r}")
-    if not plan.pendientes():
+    if not plan.pendientes() and not plan.frenados:
         print("Todo al día.")
-    return 1 if argv and plan.pendientes() else 0
+    return 1 if argv and (plan.pendientes() or plan.frenados) else 0
 
 
 if __name__ == "__main__":
