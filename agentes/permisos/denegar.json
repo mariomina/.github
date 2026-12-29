@@ -2,5 +2,21 @@
   "archivos": [".env"],
   "archivos_con_sufijo": [".env"],
   "excepto": [".env.example"],
-  "carpetas": ["secrets"]
+  "carpetas": ["secrets"],
+  "ordenes": [
+    "gh repo delete",
+    "gh repo archive",
+    "git push * --force",
+    "git push * -f",
+    "git push * origin main",
+    "gh release create",
+    "git push * --tags",
+    "gh secret",
+    "gh api * -X DELETE",
+    "gh api * -X PUT",
+    "gh api * -X PATCH",
+    "gh pr merge"
+  ],
+  "carpetas_sin_editar": ["~/.agents/permisos"],
+  "claves_sin_editar": {"settings.json": ["permissions", "autoMode", "sandbox"]}
 }

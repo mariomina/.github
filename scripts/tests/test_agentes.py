@@ -82,7 +82,7 @@ class Instalador(Casa):
         self.assertEqual((self.casa / ".codex/config.toml").stat().st_mode & 0o777, 0o600)
         oc = json.loads(self.leer(".config/opencode/opencode.json"))
         self.assertEqual((oc["provider"], oc["permissions"][0]["effect"]), ({"a": 1}, "ask"))
-        self.assertEqual(set(json.loads(self.leer(".gemini/config/hooks.json"))), {"orca-status", "agents-denegar"})
+        self.assertEqual(set(json.loads(self.leer(".gemini/config/hooks.json"))), {"orca-status", "agents-denegar", "agents-ordenes"})
 
     def test_falta_una_regla_y_comprobar_falla(self):
         self.instalar()
