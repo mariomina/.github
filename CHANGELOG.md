@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.33.0](https://github.com/mariomina/.github/compare/v1.32.0...v1.33.0) (2026-12-29)
+
+
+### Novedades
+
+* **agentes:** traer registrar.py de mario-nucleo e instalarlo en ~/.agents ([#150](https://github.com/mariomina/.github/issues/150)) ([a00704a](https://github.com/mariomina/.github/commit/a00704a52ea828cbd6dfec74be80a2a9d97e298a))
+
 ## [1.32.0](https://github.com/mariomina/.github/compare/v1.31.1...v1.32.0) (2026-12-29)
 
 
