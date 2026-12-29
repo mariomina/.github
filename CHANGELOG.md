@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.32.0](https://github.com/mariomina/.github/compare/v1.31.1...v1.32.0) (2026-12-29)
+
+
+### Novedades
+
+* **correcciones:** llevar el registro de correcciones a .automejora ([#148](https://github.com/mariomina/.github/issues/148)) ([a581546](https://github.com/mariomina/.github/commit/a581546c0f6e028c67ffd61d5c7ad9df3e00d029))
+
 ## [1.31.1](https://github.com/mariomina/.github/compare/v1.31.0...v1.31.1) (2026-12-29)
 
 
