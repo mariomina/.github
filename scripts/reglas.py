@@ -4,7 +4,7 @@ Mira solo las filas que la PR añade a `.nucleo/correcciones.jsonl` (como `secre
 un registro con historia vieja no rompe cada PR. El juicio lo hace `automejora/registrar.py checks` del propio
 repo, que guarda la única definición de qué forma tiene una `regla` de tipo check (contrato C4 de mario-nucleo):
 aquí no se reimplementa.
-En un repo que no depende de mario-nucleo el registro es `.agentes/correcciones/correcciones.jsonl`. Ahí no hay
+En un repo que no depende de mario-nucleo el registro es `.automejora/correcciones/correcciones.jsonl`. Ahí no hay
 `registrar.py`: el paso juzga el formato de cada fila añadida (`reparo_fila`), que es lo que cuenta su workflow.
 El paso no hace nada y sale con 0 cuando la PR no añade ninguna fila, cuando el repo no tiene
 `automejora/registrar.py`, o cuando ese `registrar.py` todavía no trae la orden `checks`.
@@ -27,7 +27,8 @@ from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
 REGISTRO = ".nucleo/correcciones.jsonl"
-REGISTRO_PROPIO = ".agentes/correcciones/correcciones.jsonl"
+# Sin fijar el nombre de la carpeta (hoy `.automejora`): no todos los repos la renombran a la vez.
+RE_REGISTRO_PROPIO = re.compile(r"\.[\w-]+/correcciones/correcciones\.jsonl")
 REGISTRAR = "automejora/registrar.py"
 ORDEN = "checks"
 # Lo único que pasa al hijo. `python3 -I` ya ignora las `PYTHON*`, así que quedan dos, y cada prueba de
@@ -110,12 +111,12 @@ def reparo_fila(texto):
     return None
 
 
-def juzgar_propio(filas):
-    """Anota cada fila añadida al registro propio que no vale; 1 si hay alguna."""
+def juzgar_propio(registro, filas):
+    """Anota cada fila añadida a ese registro propio que no vale; 1 si hay alguna."""
     malas = [(n, r) for n, texto in sorted(filas.items()) if (r := reparo_fila(texto))]
     for n, reparo in malas:
-        print(f"::error file={REGISTRO_PROPIO},line={n}::Reglas: {reparo}")
-    print(f"Reglas: {len(filas)} filas añadidas a {REGISTRO_PROPIO}, {len(malas)} no valen")
+        print(f"::error file={registro},line={n}::Reglas: {reparo}")
+    print(f"Reglas: {len(filas)} filas añadidas a {registro}, {len(malas)} no valen")
     return 1 if malas else 0
 
 
@@ -173,7 +174,8 @@ def main(argv, raiz=None, ejecutar=subprocess.run):
     if sin_patch:
         print(f"::warning::{sin_patch} archivos sin patch en la API (binarios o demasiado grandes): si uno es"
               f" {REGISTRO}, las filas que la PR le añade no se juzgan")
-    propio = juzgar_propio(archivos[REGISTRO_PROPIO]) if archivos.get(REGISTRO_PROPIO) else 0
+    propio = max((juzgar_propio(a, f) for a, f in sorted(archivos.items()) if f and RE_REGISTRO_PROPIO.fullmatch(a)),
+                 default=0)
     filas = filas_añadidas(archivos)
     if not filas:
         print(f"Reglas: la PR no añade filas a {REGISTRO}")

@@ -1,4 +1,4 @@
-# Cuenta las correcciones repetidas de `.agentes/correcciones/correcciones.jsonl` y abre un issue por cada `clase`
+# Cuenta las correcciones repetidas de `.automejora/correcciones/correcciones.jsonl` y abre un issue por cada `clase`
 # que se repite sin una regla que la corte. Solo cuenta: la regla la redacta un agente en este repo, por PR.
 #   Sin regla en la clase:  2 filas o más.
 #   Con regla:              2 filas o más posteriores a ella (`regla_fecha` o, si falta, `fecha` de su fila).
@@ -8,7 +8,7 @@ name: correcciones
 on:
   push:
     branches: [main]
-    paths: [.agentes/correcciones/correcciones.jsonl]
+    paths: [.automejora/correcciones/correcciones.jsonl]
   workflow_dispatch:
 
 permissions:
@@ -36,7 +36,7 @@ jobs:
           from datetime import datetime
           from pathlib import Path
 
-          REGISTRO = Path(".agentes/correcciones/correcciones.jsonl")
+          REGISTRO = Path(".automejora/correcciones/correcciones.jsonl")
           ISSUES = f"{os.environ['GITHUB_API_URL']}/repos/{os.environ['GITHUB_REPOSITORY']}/issues"
 
           def api(url, cuerpo=None):
