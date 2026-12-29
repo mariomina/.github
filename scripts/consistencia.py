@@ -33,9 +33,11 @@ IGNORADOS_NOMBRE = ("CHANGELOG.md",)
 # De mayor a menor prioridad: el override del repo manda sobre el archivo de `bmad setup`.
 CONFIG_BMAD = ("_bmad/custom/config.toml", "_bmad/config.toml")
 # Lo que BMAD 7.2 escribe bajo `output_folder`: el árbol de tickets, las carpetas fijas de sus skills, un documento
-# suelto (`<id>-<slug>/<id>-<slug>.md`) y, sin iniciativa activa, los planes y el trabajo diferido.
+# suelto (`<id>-<slug>/<id>-<slug>.md`), los DESIGN.md y EXPERIENCE.md que las plantillas de bmad-method escriben a su
+# lado (`companions`) y, sin iniciativa activa, los planes y el trabajo diferido.
 RE_SALIDA_BMAD = re.compile(
     r"(?:(?:program|initiative|epic)-[^/]+|backlog|raw|notes|eval-reports|party-mode|branding)/.+"
+    r"|(?:ux-system|ux-epic|ux-quick|website-design)-[^/]+/(?:DESIGN|EXPERIENCE)\.md|design-direction-[^/]+/DESIGN\.md"
     r"|([^/]+-[^/]+)/\1\.md|plan-[^/]+\.md|deferred-work\.md"
 )
 

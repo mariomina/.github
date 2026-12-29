@@ -131,6 +131,24 @@ class SalidaBmad(unittest.TestCase):
                         "eval-reports/a.md", "prd-x/prd-x.md", "plan-a.md", "deferred-work.md"):
             self.assertEqual(self.errores(f"docs/{archivo}"), 0, archivo)
 
+    def test_los_companions_de_ux_se_ignoran(self):
+        for archivo in ("ux-system-x/DESIGN.md", "ux-system-x/EXPERIENCE.md", "ux-epic-x/DESIGN.md",
+                        "ux-epic-x/EXPERIENCE.md", "ux-quick-x/DESIGN.md", "ux-quick-x/EXPERIENCE.md",
+                        "website-design-x/DESIGN.md", "website-design-x/EXPERIENCE.md", "design-direction-x/DESIGN.md"):
+            self.assertEqual(self.errores(f"docs/{archivo}"), 0, archivo)
+
+    def test_companions_fuera_de_su_plantilla_se_miran(self):
+        for archivo in ("DESIGN.md", "prd-x/DESIGN.md", "design-direction-x/EXPERIENCE.md", "ux-system-x/otro.md",
+                        "sub/ux-system-x/DESIGN.md"):
+            self.assertEqual(self.errores(f"docs/{archivo}"), 1, archivo)
+
+    def test_el_patron_cubre_la_ruta_entera(self):
+        for archivo in ("plan-a.md/otro.md", "deferred-work.md/otro.md", "prd-x/prd-x.md/otro.md",
+                        "ux-system-x/DESIGN.md/otro.md"):
+            self.assertEqual(self.errores(f"docs/{archivo}"), 1, archivo)
+        for archivo in ("docs/deferred-work.md.bak", "docs/plan-a.md.orig"):
+            self.assertEqual(len(revisar(archivo, "Ver mario-home.", raiz=self.raiz)), 1, archivo)
+
     def test_el_resto_de_docs_se_mira(self):
         for archivo in ("docs/guia.md", "docs/historias/1-1.md", "docs/sub/initiative-x/a.md", "docs/prd-x/otro.md",
                         "otra/initiative-x/a.md", "initiative-x/a.md"):
