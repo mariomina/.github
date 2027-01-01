@@ -25,7 +25,7 @@ jobs:
         if: env.HAY_APP != 'true'
         run: echo "::warning::Sin APP_PRIVATE_KEY no hay barrido - las PR de versión atascadas esperan a una persona"
       # Sin `owner` ni `repositories`, el token vale solo para el repo que llama. El client ID no es secreto.
-      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         id: app
         if: env.HAY_APP == 'true'
         with:
