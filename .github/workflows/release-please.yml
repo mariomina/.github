@@ -50,7 +50,7 @@ jobs:
       major: ${{ steps.rp.outputs.major }}
     steps:
       # Token solo para este repo. El client ID no es secreto.
-      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         id: app
         if: env.HAY_APP == 'true'
         with:
@@ -64,7 +64,7 @@ jobs:
       # Freno de emergencia (mariomina/mario-home#41): un issue «FRENO: …» abierto en mario-nucleo pausa la fusión.
       # Con `freno-propio`, el issue se busca en este repo con el token de arriba, y este paso no corre.
       # Token de solo lectura de issues de mario-nucleo, también desde los repos de Escala-Agencia.
-      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         id: home
         if: env.HAY_APP == 'true' && !inputs.freno-propio
         with:
@@ -76,7 +76,7 @@ jobs:
       - name: Aviso sin la App
         if: env.HAY_APP != 'true'
         run: echo "::warning::Sin APP_PRIVATE_KEY la PR de versión se crea con GITHUB_TOKEN, sin CI, y no se fusiona sola (mariomina/.github#28)"
-      - uses: googleapis/release-please-action@21a2b05a5faf3c5fea4996318c611f7d506ce848 # v5.0.1
+      - uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
         id: rp
         with:
           token: ${{ steps.app.outputs.token || github.token }}
